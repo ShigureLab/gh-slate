@@ -41,9 +41,9 @@ gh-slate = "gh_slate.__main__:main"
 
 [dependency-groups]
 dev = [
-  "hypothesis>=6.170.17",
+  "hypothesis>=6.170.27",
   "pyyaml>=6.0.4,<7",
-  "ty>=0.0.109",
+  "ty>=0.0.115",
   "ruff>=0.17.6",
   "pytest>=9.2.0",
   "pytest-rerunfailures>=16.7",
