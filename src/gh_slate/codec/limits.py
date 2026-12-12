@@ -33,6 +33,9 @@ class CodecLimits:
         return {field.name: getattr(self, field.name) for field in fields(self)}
 
 
+DEFAULT_CODEC_LIMITS = CodecLimits()
+
+
 @dataclass(frozen=True, slots=True)
 class SizeReport:
     """Actual byte sizes for every independently bounded codec component."""
@@ -55,8 +58,15 @@ class SizeReport:
     def as_dict(self) -> dict[str, int]:
         return {field.name: getattr(self, field.name) for field in fields(self)}
 
+    def budget(self, limits: CodecLimits = DEFAULT_CODEC_LIMITS) -> dict[str, dict[str, int]]:
+        """Report independent byte limits, including the complete comment."""
+        result = {}
+        for field, limit_field in _REPORT_TO_LIMIT:
+            used = getattr(self, field)
+            limit = getattr(limits, limit_field)
+            result[field.removesuffix("_bytes")] = {"used": used, "limit": limit, "remaining": limit - used}
+        return result
 
-DEFAULT_CODEC_LIMITS = CodecLimits()
 
 _REPORT_TO_LIMIT = (
     ("body_bytes", "max_body_bytes"),

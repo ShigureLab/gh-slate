@@ -57,6 +57,11 @@ def test_enforce_size_limits_accepts_exact_boundaries() -> None:
     )
 
     enforce_size_limits(report)
+    budget = report.budget()
+    assert {f"{key}_bytes" for key in budget} == set(report.as_dict())
+    for key, item in budget.items():
+        assert item["used"] == item["limit"] == report.as_dict()[f"{key}_bytes"]
+        assert item["remaining"] == 0
 
 
 def test_enforce_size_limits_reports_every_component() -> None:

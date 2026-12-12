@@ -118,15 +118,12 @@ def _enforce_components(
     data: Mapping[str, JsonValue],
     schema: SchemaSnapshot | None,
     renderer: RendererDescriptor,
-    *,
-    markdown: str | None = None,
 ) -> None:
     enforce_size_limits(
         SizeReport(
             data_bytes=len(canonical_json_bytes(data)),
             schema_bytes=(0 if schema is None else len(canonical_json_bytes(schema.to_json()))),
             renderer_bytes=len(canonical_json_bytes(renderer.to_json())),
-            visible_bytes=(0 if markdown is None else utf8_size(markdown, field="rendered Markdown")),
         )
     )
 
@@ -186,15 +183,15 @@ def _preflight_materialization(result: RenderResult) -> None:
     )
 
 
-def _render(
+def render_snapshot(
     data: object,
     renderer: RendererDescriptor,
     *,
     schema: SchemaSnapshot | bool | Mapping[str, object] | None = None,
     meta: MetaSnapshot,
     limits: RenderLimits = DEFAULT_RENDER_LIMITS,
-    preflight: bool,
 ) -> RenderResult:
+    """Render validated inputs. The caller supplies the actual or provisional envelope."""
     canonical, snapshot = _canonical_data(data, schema)
     _enforce_components(canonical, snapshot, renderer)
     source, view = _parse_jinja_source(renderer, canonical)
@@ -202,13 +199,7 @@ def _render(
 
     markdown = normalize_visible_markdown(visible)
     _enforce_output(markdown, limits)
-    _enforce_components(
-        canonical,
-        snapshot,
-        renderer,
-        markdown=markdown,
-    )
-    result = RenderResult(
+    return RenderResult(
         data=canonical,
         data_schema=snapshot,
         renderer=renderer,
@@ -217,9 +208,6 @@ def _render(
         meta=meta,
         view=view,
     )
-    if preflight:
-        _preflight_materialization(result)
-    return result
 
 
 def render(
@@ -232,14 +220,9 @@ def render(
 ) -> RenderResult:
     """Validate, canonicalize, and locally preview one slate without I/O."""
 
-    return _render(
-        data,
-        renderer,
-        schema=schema,
-        meta=meta,
-        limits=limits,
-        preflight=True,
-    )
+    result = render_snapshot(data, renderer, schema=schema, meta=meta, limits=limits)
+    _preflight_materialization(result)
+    return result
 
 
 def render_state(
@@ -252,13 +235,12 @@ def render_state(
             "render_state requires a State",
             code="render_state_invalid",
         )
-    return _render(
+    return render_snapshot(
         state.data,
         state.renderer,
         schema=state.data_schema,
         meta=state.meta,
         limits=limits,
-        preflight=False,
     )
 
 
@@ -289,5 +271,6 @@ __all__ = [
     "jinja_descriptor",
     "materialize_comment",
     "render",
+    "render_snapshot",
     "render_state",
 ]

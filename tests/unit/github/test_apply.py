@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from hashlib import shake_256
 from html import unescape
 from importlib import import_module
 from typing import TYPE_CHECKING, cast
@@ -8,6 +9,8 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from gh_slate.codec import (
+    CodecError,
+    CodecLimits,
     Controller,
     MetaSnapshot,
     RendererDescriptor,
@@ -450,6 +453,37 @@ def test_unchanged_and_dry_run_complete_local_pipeline_without_a_write() -> None
     assert dry_run_remote.write_calls == []
     assert preview.to_json()["dry_run"] is True
     assert preview.to_json()["markdown"] == "- preview\n"
+
+
+def test_apply_uses_exact_comment_budget_for_create_update_and_noop() -> None:
+    # Mix printable, poorly compressible data with padding to get close to
+    # the body limit without approaching the visible or compressed limit.
+    limit = CodecLimits().max_body_bytes
+    text = shake_256(b"gh-slate").hexdigest(14_000)
+    text += "x" * (limit - len(_body(text).encode()) - 192)
+    expected = _body(text)
+    used = len(expected.encode())
+    assert 0 < limit - used < 200
+    remote = FakeGitHub()
+    creation = {"renderer": _renderer(), "data": {"status": text}}
+    preview = _apply(remote, dry_run=True, **creation)
+    sizes = preview.to_json()["size_bytes"]
+    assert isinstance(sizes, dict)
+    assert sizes["body"] == {"used": used, "limit": limit, "remaining": limit - used}
+    assert remote.write_calls == []
+    created = _apply(remote, **creation)
+    assert remote.comments[0]["body"] == expected
+    assert created.state_sha256 == preview.state_sha256
+    assert _apply(remote, data=creation["data"]).action == "unchanged"
+    small_change = {"status": text + "!"}
+    updated = _apply(remote, data=small_change, dry_run=True)
+    assert updated.action == "updated"
+    assert _apply(remote, data=small_change).state_sha256 == updated.state_sha256
+    for dry_run in (True, False):
+        with pytest.raises(CodecError) as caught:
+            _apply(remote, data={"status": text + "x" * 512}, dry_run=dry_run)
+        assert caught.value.code == "codec_size_limit"
+    assert [call[0] for call in remote.write_calls] == ["POST", "PATCH"]
 
 
 def test_dry_run_create_has_null_remote_identity() -> None:

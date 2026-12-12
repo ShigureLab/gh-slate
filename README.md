@@ -127,6 +127,14 @@ Markdown, data changes, definition/meta changes, and view transitions. Remove
 `--dry-run` to publish. Patch and full data use the same writer; failure performs
 no write and a no-op preserves revision.
 
+`view --json` and `apply --dry-run --json` report `size_bytes` for the stored
+and candidate comment respectively. Each component reports `used`, `limit`,
+and `remaining` in UTF-8 or binary bytes. Check both `body` (the whole comment)
+and `visible` (the Markdown) along with the independent data, schema, renderer,
+state, compressed, and encoded limits. Local `render` reserves room for an
+unknown controller and revision. Target previews use the exact publishable
+comment, so a near-limit candidate can still fit even if local preview fails.
+
 ## Definitions and templates
 
 Configuration is explicit: `--config FILE` overrides `GH_SLATE_CONFIG`.
