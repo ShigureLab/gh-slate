@@ -138,6 +138,13 @@ def parse_marker(
 ) -> Marker:
     """Parse the exact marker at the beginning of a comment body."""
 
+    marker, _ = parse_marker_payload(body, limits=limits)
+    return marker
+
+
+def parse_marker_payload(body: str, *, limits: CodecLimits) -> tuple[Marker, bytes]:
+    """Return the validated marker and the compressed bytes checked while parsing."""
+
     if not isinstance(body, str):
         raise CodecError(
             "comment body must be text",
@@ -180,9 +187,10 @@ def parse_marker(
         ),
         limits,
     )
-    return Marker(
+    marker = Marker(
         name=match.group("name"),
         state_sha256=match.group("state_sha256"),
         payload=payload,
         visible=visible,
     )
+    return marker, compressed

@@ -276,6 +276,13 @@ def test_repair_of_an_intact_projection_is_unchanged_without_a_patch() -> None:
     assert remote.comment_reads == 1
 
 
+def test_recovery_reuses_the_authenticated_controller() -> None:
+    remote = FakeGitHub(comments=[_record(_body())])
+    assert _repair(remote, controller="CI-Bot").action == "unchanged"
+    assert _delete(remote, controller="ci-bot").action == "deleted"
+    assert [call[0] for call in remote.read_calls if call[0] in {"ACTOR", "RESOLVE_ACTOR"}] == ["ACTOR", "ACTOR"]
+
+
 def test_repair_selects_a_renamed_controller_by_stable_id() -> None:
     original = _body(
         drifted=True,

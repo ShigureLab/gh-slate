@@ -4,13 +4,12 @@ import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
-from gh_slate.codec.compression import decode_base64, decode_payload, encode_payload
+from gh_slate.codec.compression import compress_bytes, decompress_bytes, encode_base64
 from gh_slate.codec.errors import CodecError
 from gh_slate.codec.hashes import (
     canonical_state_bytes,
     normalize_visible_markdown,
     render_sha256,
-    state_sha256,
 )
 from gh_slate.codec.json import DEFAULT_JSON_LIMITS, JsonLimits, canonical_json_bytes, strict_loads
 from gh_slate.codec.limits import (
@@ -19,7 +18,7 @@ from gh_slate.codec.limits import (
     SizeReport,
     enforce_size_limits,
 )
-from gh_slate.codec.marker import Marker, encode_marker, parse_marker
+from gh_slate.codec.marker import Marker, encode_marker, parse_marker_payload
 from gh_slate.codec.model import State
 from gh_slate.codec.text import utf8_size
 
@@ -43,33 +42,13 @@ class DecodedComment:
     sizes: SizeReport
 
 
-def _component_sizes(state: State) -> tuple[int, int, int]:
-    data_bytes = len(canonical_json_bytes(state.data))
-    schema_bytes = 0 if state.data_schema is None else len(canonical_json_bytes(state.data_schema.to_json()))
-    renderer_bytes = len(canonical_json_bytes(state.renderer.to_json()))
-    return data_bytes, schema_bytes, renderer_bytes
-
-
-def _size_report(
-    *,
-    state: State,
-    state_bytes: bytes,
-    payload: str,
-    body: str,
-    visible: str,
-    limits: CodecLimits,
-) -> SizeReport:
-    data_bytes, schema_bytes, renderer_bytes = _component_sizes(state)
-    compressed_bytes = len(decode_base64(payload, limits=limits))
+def _state_sizes(state: State, state_bytes: bytes, visible_bytes: int) -> SizeReport:
     return SizeReport(
-        body_bytes=utf8_size(body, field="comment body"),
-        visible_bytes=utf8_size(visible, field="visible Markdown"),
+        visible_bytes=visible_bytes,
         state_bytes=len(state_bytes),
-        compressed_bytes=compressed_bytes,
-        encoded_bytes=len(payload.encode("ascii")),
-        data_bytes=data_bytes,
-        schema_bytes=schema_bytes,
-        renderer_bytes=renderer_bytes,
+        data_bytes=len(canonical_json_bytes(state.data)),
+        schema_bytes=0 if state.data_schema is None else len(canonical_json_bytes(state.data_schema.to_json())),
+        renderer_bytes=len(canonical_json_bytes(state.renderer.to_json())),
     )
 
 
@@ -114,20 +93,11 @@ def encode_comment(
         )
 
     state_bytes = canonical_state_bytes(state)
-    data_bytes, schema_bytes, renderer_bytes = _component_sizes(state)
-    enforce_size_limits(
-        SizeReport(
-            visible_bytes=visible_bytes,
-            state_bytes=len(state_bytes),
-            data_bytes=data_bytes,
-            schema_bytes=schema_bytes,
-            renderer_bytes=renderer_bytes,
-        ),
-        limits,
-    )
-
-    payload = encode_payload(state_bytes, limits=limits)
-    digest = state_sha256(state)
+    sizes = _state_sizes(state, state_bytes, visible_bytes)
+    enforce_size_limits(sizes, limits)
+    compressed = compress_bytes(state_bytes, limits=limits)
+    payload = encode_base64(compressed, limits=limits)
+    digest = hashlib.sha256(state_bytes).hexdigest()
     body = encode_marker(
         Marker(
             name=state.name,
@@ -137,13 +107,11 @@ def encode_comment(
         ),
         limits=limits,
     )
-    sizes = _size_report(
-        state=state,
-        state_bytes=state_bytes,
-        payload=payload,
-        body=body,
-        visible=visible,
-        limits=limits,
+    sizes = replace(
+        sizes,
+        body_bytes=utf8_size(body, field="comment body"),
+        compressed_bytes=len(compressed),
+        encoded_bytes=len(payload),
     )
     enforce_size_limits(sizes, limits)
     return EncodedComment(
@@ -184,8 +152,8 @@ def decode_comment(
             details={"field": "body", "type": type(body).__name__},
         )
 
-    marker = parse_marker(body_text, limits=limits)
-    state_bytes = decode_payload(marker.payload, limits=limits)
+    marker, compressed = parse_marker_payload(body_text, limits=limits)
+    state_bytes = decompress_bytes(compressed, limits=limits)
     json_limits: JsonLimits = replace(
         DEFAULT_JSON_LIMITS,
         max_input_bytes=limits.max_state_bytes,
@@ -216,7 +184,7 @@ def decode_comment(
             details={"marker": marker.name, "state": state.name},
         )
 
-    digest = state_sha256(state)
+    digest = hashlib.sha256(state_bytes).hexdigest()
     if digest != marker.state_sha256:
         raise CodecError(
             "marker state hash does not match the canonical stored state",
@@ -225,13 +193,11 @@ def decode_comment(
         )
 
     actual_render_hash = render_sha256(marker.visible)
-    sizes = _size_report(
-        state=state,
-        state_bytes=state_bytes,
-        payload=marker.payload,
-        body=body_text,
-        visible=marker.visible,
-        limits=limits,
+    sizes = replace(
+        _state_sizes(state, state_bytes, utf8_size(marker.visible, field="visible Markdown")),
+        body_bytes=utf8_size(body_text, field="comment body"),
+        compressed_bytes=len(compressed),
+        encoded_bytes=len(marker.payload),
     )
     enforce_size_limits(sizes, limits)
     return DecodedComment(

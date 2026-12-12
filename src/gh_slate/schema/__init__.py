@@ -12,6 +12,7 @@ from gh_slate.schema.validation import (
     validate_data_json,
     validate_schema,
     validate_schema_json,
+    validate_snapshot,
 )
 
 __all__ = [
@@ -25,4 +26,5 @@ __all__ = [
     "validate_data_json",
     "validate_schema",
     "validate_schema_json",
+    "validate_snapshot",
 ]
