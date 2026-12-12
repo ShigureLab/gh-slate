@@ -410,6 +410,7 @@ def test_state_export_and_verify_preserve_canonical_state_and_report_drift(
     output = capsys.readouterr()
     record = json.loads(output.out)
     assert record["status"] == "drifted"
+    assert record["checks"] == {"state": True, "visible": False, "render": True}
     assert record["verified"] is False
     assert record["render_sha256"] == managed.rendered.render_sha256
     assert record["actual_render_sha256"] != managed.rendered.render_sha256

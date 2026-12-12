@@ -373,6 +373,14 @@ def test_update_survives_login_rename_and_refreshes_controller_metadata() -> Non
         actor_login="new-login",
     )
 
+    preview = _apply(remote, dry_run=True).to_json()
+    assert preview["action"] == "updated"
+    changes = preview["changes"]
+    assert isinstance(changes, dict)
+    assert changes["controller"] is True
+    assert changes["render"] is False
+    assert changes["data"] == []
+
     result = _apply(
         remote,
         mode="update",

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sys
 from dataclasses import dataclass
+from difflib import unified_diff
 from typing import TYPE_CHECKING, Protocol, cast
 
 from gh_slate.codec import (
@@ -10,6 +11,7 @@ from gh_slate.codec import (
     RendererDescriptor,
     SchemaSnapshot,
     canonical_json_bytes,
+    normalize_visible_markdown,
     strict_loads,
     validate_slate_name,
 )
@@ -140,28 +142,46 @@ def _write_json(value: Mapping[str, object]) -> None:
 def _write_result(
     result: ApplyResult,
     *,
-    dry_run: bool,
     as_json: bool,
     quiet: bool,
+    diff: bool,
 ) -> None:
     if quiet:
         return
-    if as_json:
-        _write_json(result.to_json())
-        return
-    if dry_run:
+    if result.dry_run:
         if result.markdown is None:
             raise GhSlateError(
                 "apply dry-run result is missing its Markdown preview",
                 code="apply_result_invalid",
             )
-        sys.stdout.write(result.markdown)
-        return
-    suffix = "" if result.url is None else f" -> {result.url}"
-    print(f"{result.action} {result.name}{suffix}")
+        output = result.markdown
+        if diff:
+            previous = result.previous_markdown
+            output = "".join(
+                unified_diff(
+                    [] if previous is None else normalize_visible_markdown(previous).splitlines(keepends=True),
+                    output.splitlines(keepends=True),
+                    fromfile="/dev/null" if previous is None else f"a/{result.name}.md",
+                    tofile=f"b/{result.name}.md",
+                )
+            )
+        if as_json:
+            record = result.to_json()
+            if diff:
+                record["markdown_diff"] = output
+            _write_json(record)
+        else:
+            sys.stdout.write(output)
+    elif as_json:
+        _write_json(result.to_json())
+    else:
+        suffix = "" if result.url is None else f" -> {result.url}"
+        print(f"{result.action} {result.name}{suffix}")
 
 
 def run_apply(args: Namespace) -> int:
+    if args.diff and (not args.dry_run or args.quiet):
+        raise RenderingError("--diff requires --dry-run without --quiet", code="apply_output_conflict")
     name, data, schema, renderer = _prepare_request_parts(args)
     patch = None
     if args.patch is not None:
@@ -196,9 +216,9 @@ def run_apply(args: Namespace) -> int:
     result = transaction.apply(request)
     _write_result(
         result,
-        dry_run=args.dry_run,
         as_json=args.json,
         quiet=args.quiet,
+        diff=args.diff,
     )
     return 0
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
@@ -10,10 +10,6 @@ from gh_slate.cli import run
 from gh_slate.commands import apply as apply_commands, read as read_commands
 from gh_slate.github.process import GhProcess, ProcessResult
 from gh_slate.github.write import GhWriteProcess
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
 
 HOST = "github.example"
 REPOSITORY = "owner/repo"
@@ -150,6 +146,78 @@ class WriteRunner:
             stdin,
             hostname,
         )
+
+
+@pytest.mark.parametrize(("fixture", "matches"), [("published-link.md", False), ("published-body.md", True)])
+def test_published_comment_verification_and_render_only_update(
+    fixture: str, matches: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Freeze the bytes emitted by the releases that introduced natural sorting
+    # and body links. Regenerating both with today's renderer would hide changes.
+    backend = FakeGhBackend(page_url=f"https://{HOST}/{REPOSITORY}/pull/{NUMBER}")
+    original = (Path(__file__).parents[1] / "fixtures/rendering" / fixture).read_text(encoding="utf-8")
+    backend.comments.append(
+        {
+            "id": 7,
+            "body": original,
+            "html_url": f"{backend.page_url}#issuecomment-7",
+            "user": {"login": ACTOR, "id": ACTOR_ID},
+        }
+    )
+    reader = GhProcess(runner=ReadRunner(backend))
+    transaction = apply_commands._CoreTransaction(reader=reader, writer=GhWriteProcess(runner=WriteRunner(backend)))
+    monkeypatch.setattr(apply_commands, "_new_transaction", lambda: transaction)
+    monkeypatch.setattr(read_commands, "_new_process", lambda: reader)
+
+    args = ["review", "--target", backend.page_url]
+    verify = ["state", "verify", *args]
+    assert run([*verify, "--json"]) == (0 if matches else 2)
+    record = json.loads(capsys.readouterr().out)
+    assert record["checks"] == {"state": True, "visible": True, "render": matches}
+    assert record["verified"] is matches
+    assert record["status"] == ("valid" if matches else "rerender_mismatch")
+    assert (record["rerender_sha256"] == record["render_sha256"]) is matches
+    if not matches:
+        assert run(verify) == 2
+        assert "--dry-run --diff" in capsys.readouterr().err
+        assert run(["render", *args]) == 2
+        assert "rerender_mismatch" in capsys.readouterr().err
+        backend.comments[0]["body"] = original + "manual edit\n"
+        assert run([*verify, "--json"]) == 2
+        assert json.loads(capsys.readouterr().out)["checks"] == {"state": True, "visible": False, "render": False}
+        backend.comments[0]["body"] = original
+
+    base = ["apply", *args, "--if-revision", "1"]
+    assert run([*base, "--dry-run", "--diff"]) == 0
+    diff = capsys.readouterr().out
+    assert run([*base, "--dry-run", "--diff", "--json"]) == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert preview["changes"] == {
+        "controller": False,
+        "data": [],
+        "definition": False,
+        "meta": False,
+        "render": not matches,
+        "view": {"before": None, "after": None},
+    }
+    assert preview["markdown_diff"] == diff
+    if matches:
+        assert diff == ""
+    else:
+        assert '-<a href="https://example.org/review/1">F1</a>' in diff
+        assert '+<a href="https://example.org/review/1"><span>F1</span></a>' in diff
+        assert "gh-slate:" not in diff
+    assert all(event[0] == "GET" for event in backend.events)
+    assert run([*base, "--json"]) == 0
+    published = json.loads(capsys.readouterr().out)
+    assert published["action"] == ("unchanged" if matches else "updated")
+    assert published["state_sha256"] == preview["state_sha256"]
+    assert published["revision"] == (1 if matches else 2)
+    assert run([*verify, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["verified"] is True
+    assert run(["apply", *args, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["action"] == "unchanged"
+    assert [method for method, *_ in backend.events if method != "GET"] == ([] if matches else ["PATCH"])
 
 
 @pytest.mark.parametrize("kind", ["issues", "pull"])
