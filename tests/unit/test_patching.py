@@ -9,6 +9,15 @@ from gh_slate.errors import GhSlateError
 from gh_slate.patching import apply_data_patch, data_diff, prepare_patch
 
 
+def test_prepared_operations_are_immutable_and_reusable() -> None:
+    source = [{"op": "add", "path": "/items", "value": ["first"]}]
+    prepared = prepare_patch(source)
+    source[0]["value"] = ["second"]
+    assert prepare_patch(prepared) is prepared
+    assert apply_data_patch({}, prepared) == {"items": ("first",)}
+    assert apply_data_patch({}, prepared) == {"items": ("first",)}
+
+
 def test_all_operations_preserve_source_and_json_types():
     original = {"items": ["a", "b"], "findings": {"F17": {"status": "open"}}, "old": "remove", "nullable": 1}
     patch = [

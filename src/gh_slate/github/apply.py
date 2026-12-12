@@ -20,7 +20,7 @@ from gh_slate.codec import (
 from gh_slate.codec.model import MAX_REVISION
 from gh_slate.errors import ExitCode, GhSlateError
 from gh_slate.github.models import GitHubActor
-from gh_slate.github.store import CommentStore
+from gh_slate.github.store import CommentStore, ReadClient
 from gh_slate.github.target import (
     ResolvedTarget,
     resolve_target,
@@ -38,24 +38,6 @@ ApplyMode = Literal["create", "update", "upsert"]
 ApplyAction = Literal["created", "updated", "unchanged"]
 RecoveryKind = Literal["timeout", "ambiguous"]
 SchemaInput = SchemaSnapshot | bool | Mapping[str, object] | None
-
-
-class ApplyReadClient(Protocol):
-    def api_get(
-        self,
-        endpoint: str,
-        *,
-        hostname: str | None = None,
-        paginate: bool = False,
-    ) -> object: ...
-
-    def current_actor(self, hostname: str | None = None) -> GitHubActor: ...
-
-    def resolve_actor(
-        self,
-        login: str,
-        hostname: str | None = None,
-    ) -> GitHubActor: ...
 
 
 class ApplyWriteClient(Protocol):
@@ -281,42 +263,6 @@ def _conflict(
     )
 
 
-def _controller(
-    request: ApplyRequest,
-    reader: ApplyReadClient,
-) -> GitHubActor:
-    actor = reader.current_actor(request.target.host)
-    if not isinstance(actor, GitHubActor):
-        raise ApplyError(
-            "current GitHub actor lookup returned an invalid identity",
-            code="github_response_invalid",
-        )
-    if request.controller is not None:
-        requested = (
-            request.controller
-            if isinstance(request.controller, GitHubActor)
-            else reader.resolve_actor(
-                request.controller,
-                request.target.host,
-            )
-        )
-        if not isinstance(requested, GitHubActor):
-            raise ApplyError(
-                "requested GitHub controller lookup returned an invalid identity",
-                code="github_response_invalid",
-            )
-        if requested.id != actor.id:
-            raise _conflict(
-                "requested controller is not the current authenticated actor",
-                code="controller_conflict",
-                requested=requested.login,
-                requested_id=requested.id,
-                current_actor=actor.login,
-                current_actor_id=actor.id,
-            )
-    return actor
-
-
 def _read_existing(
     store: CommentStore,
     request: ApplyRequest,
@@ -399,7 +345,7 @@ def _check_mode_and_revision(
 
 def _canonical_new_target(
     request: ApplyRequest,
-    reader: ApplyReadClient,
+    reader: ReadClient,
 ) -> tuple[ResolvedTarget, Mapping[str, object]]:
     response = reader.api_get(
         f"repos/{request.target.repository}/issues/{request.target.number}",
@@ -438,7 +384,7 @@ def _canonical_new_target(
 
 def _canonical_context(
     request: ApplyRequest,
-    reader: ApplyReadClient,
+    reader: ReadClient,
     existing: _Existing | None,
 ) -> tuple[ResolvedTarget, MetaSnapshot]:
     canonical, response = _canonical_new_target(request, reader)
@@ -827,7 +773,7 @@ def _result(
 
 @dataclass(frozen=True, slots=True)
 class ApplyTransaction:
-    reader: ApplyReadClient
+    reader: ReadClient
     writer: ApplyWriteClient
 
     def apply(self, request: ApplyRequest) -> ApplyResult:
@@ -837,8 +783,8 @@ class ApplyTransaction:
                 code="apply_request_invalid",
                 exit_code=ExitCode.VALIDATION,
             )
-        controller = _controller(request, self.reader)
         store = CommentStore(self.reader)
+        controller = store.writer_controller(request.target, request.controller, error_type=ApplyError)
         existing = _read_existing(
             store,
             request,
@@ -930,7 +876,7 @@ class ApplyTransaction:
 def apply(
     request: ApplyRequest,
     *,
-    reader: ApplyReadClient,
+    reader: ReadClient,
     writer: ApplyWriteClient,
 ) -> ApplyResult:
     return ApplyTransaction(
@@ -943,7 +889,6 @@ __all__ = [
     "ApplyAction",
     "ApplyError",
     "ApplyMode",
-    "ApplyReadClient",
     "ApplyRequest",
     "ApplyResult",
     "ApplyTransaction",

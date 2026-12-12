@@ -395,7 +395,8 @@ def test_update_survives_login_rename_and_refreshes_controller_metadata() -> Non
     )
 
 
-def test_internal_stable_controller_identity_avoids_login_reresolution() -> None:
+@pytest.mark.parametrize("controller", ["CI-Bot", GitHubActor(id=ACTOR_ID, login="stale-login")])
+def test_known_controller_identity_avoids_login_reresolution(controller: str | GitHubActor) -> None:
     remote = FakeGitHub(
         comments=[_record(7, _body())],
     )
@@ -403,11 +404,19 @@ def test_internal_stable_controller_identity_avoids_login_reresolution() -> None
     result = _apply(
         remote,
         mode="update",
-        controller=GitHubActor(id=ACTOR_ID, login="stale-login"),
+        controller=controller,
     )
 
     assert result.action == "unchanged"
     assert all(call[0] != "RESOLVE_ACTOR" for call in remote.read_calls)
+
+
+def test_same_login_cannot_override_a_different_stable_id() -> None:
+    remote = FakeGitHub()
+    with pytest.raises(ApplyError) as error:
+        _apply(remote, controller=GitHubActor(id=ACTOR_ID + 1, login=remote.actor_login))
+    assert error.value.code == "controller_conflict"
+    assert remote.write_calls == []
 
 
 def test_explicit_schema_removal_is_a_functional_update() -> None:

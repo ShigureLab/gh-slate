@@ -91,12 +91,7 @@ def load_profile(
             )
         )
     renderer = RendererDescriptor(config=definition)
-    enforce_size_limits(
-        SizeReport(
-            renderer_bytes=len(canonical_json_bytes(renderer.to_json())),
-            schema_bytes=0 if schema is None else len(canonical_json_bytes(schema.to_json())),
-        )
-    )
+    enforce_size_limits(SizeReport(renderer_bytes=len(canonical_json_bytes(renderer.to_json()))))
     return ProfileDefinition(renderer=renderer, schema=schema)
 
 

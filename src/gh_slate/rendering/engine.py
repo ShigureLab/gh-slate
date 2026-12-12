@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from gh_slate.codec import (
     Controller,
@@ -16,7 +15,7 @@ from gh_slate.codec import (
     encode_comment,
     normalize_visible_markdown,
     render_sha256,
-    strict_loads,
+    strict_loads_object,
 )
 from gh_slate.codec.limits import DEFAULT_CODEC_LIMITS, SizeReport, enforce_size_limits
 from gh_slate.codec.model import (
@@ -29,7 +28,10 @@ from gh_slate.rendering.errors import RenderingError
 from gh_slate.rendering.jinja import render_jinja
 from gh_slate.rendering.limits import DEFAULT_RENDER_LIMITS, RenderLimits
 from gh_slate.rendering.routing import selected_view
-from gh_slate.schema import validate_data, validate_schema
+from gh_slate.schema import validate_snapshot
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 _PREFLIGHT_CONTROLLER_LOGIN = "0123456789abcdefghijklmnopqrstuvwxyz-a0"
 _PREFLIGHT_CONTROLLER_COMPRESSED_RESERVE = 4 * MAX_GITHUB_LOGIN_BYTES
@@ -84,48 +86,6 @@ def _parse_jinja_source(descriptor: RendererDescriptor, data: object) -> tuple[s
         assert view is not None
         return cast("Mapping[str, str]", config["views"])[view], view
     raise RenderingError("Jinja renderer requires source or routed views", code="renderer_config_invalid")
-
-
-def _canonical_data(
-    data: object,
-    schema: SchemaSnapshot | bool | Mapping[str, object] | None,
-) -> tuple[Mapping[str, JsonValue], SchemaSnapshot | None]:
-    snapshot: SchemaSnapshot | None
-    if schema is None:
-        snapshot = None
-    elif isinstance(schema, SchemaSnapshot):
-        snapshot = validate_schema(
-            schema.document,
-            dialect=schema.dialect,
-        )
-    else:
-        snapshot = validate_schema(schema)
-
-    validated = validate_data(data, snapshot)
-    # Rendering always consumes the canonical JSON interpretation. This avoids
-    # a first render observing Decimal("1.2300") while the decoded state later
-    # contains Decimal("1.23").
-    canonical = strict_loads(canonical_json_bytes(validated))
-    if not isinstance(canonical, Mapping):  # validated already enforces this
-        raise RenderingError(
-            "renderer data root must be an object",
-            code="render_data_invalid",
-        )
-    return cast("Mapping[str, JsonValue]", canonical), snapshot
-
-
-def _enforce_components(
-    data: Mapping[str, JsonValue],
-    schema: SchemaSnapshot | None,
-    renderer: RendererDescriptor,
-) -> None:
-    enforce_size_limits(
-        SizeReport(
-            data_bytes=len(canonical_json_bytes(data)),
-            schema_bytes=(0 if schema is None else len(canonical_json_bytes(schema.to_json()))),
-            renderer_bytes=len(canonical_json_bytes(renderer.to_json())),
-        )
-    )
 
 
 def _enforce_output(markdown: str, limits: RenderLimits) -> None:
@@ -192,8 +152,10 @@ def render_snapshot(
     limits: RenderLimits = DEFAULT_RENDER_LIMITS,
 ) -> RenderResult:
     """Render validated inputs. The caller supplies the actual or provisional envelope."""
-    canonical, snapshot = _canonical_data(data, schema)
-    _enforce_components(canonical, snapshot, renderer)
+    validated, snapshot = validate_snapshot(data, schema)
+    # Use the same Decimal representation before and after a comment round trip.
+    canonical = strict_loads_object(canonical_json_bytes(validated))
+    enforce_size_limits(SizeReport(renderer_bytes=len(canonical_json_bytes(renderer.to_json()))))
     source, view = _parse_jinja_source(renderer, canonical)
     visible = render_jinja(source, data=canonical, meta=meta, render_limits=limits)
 

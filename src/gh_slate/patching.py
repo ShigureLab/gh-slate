@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from copy import deepcopy
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import cast
 
@@ -27,7 +28,15 @@ def _error(message: str, *, code: str = "patch_invalid", index: int | None = Non
     )
 
 
-def prepare_patch(value: object) -> tuple[Mapping[str, object], ...]:
+@dataclass(frozen=True, slots=True)
+class _PreparedPatch:
+    operations: tuple[Mapping[str, object], ...]
+
+
+def prepare_patch(value: object) -> _PreparedPatch:
+    """Validate once before target resolution and reuse the immutable operations."""
+    if isinstance(value, _PreparedPatch):
+        return value
     if not isinstance(value, (list, tuple)):
         raise _error("JSON Patch must be an array of operations")
     if len(value) > MAX_PATCH_OPERATIONS:
@@ -56,7 +65,7 @@ def prepare_patch(value: object) -> tuple[Mapping[str, object], ...]:
             raise _error("JSON Patch operation is missing value", index=index)
     if len(canonical_json_bytes(frozen)) > DEFAULT_JSON_LIMITS.max_input_bytes:
         raise _error("JSON Patch exceeds the JSON byte limit", code="patch_size_limit")
-    return cast("tuple[Mapping[str, object], ...]", frozen)
+    return _PreparedPatch(cast("tuple[Mapping[str, object], ...]", frozen))
 
 
 def _mutable(value: object) -> object:
@@ -116,7 +125,7 @@ def _apply_operation(candidate: object, operation: Mapping[str, object], index: 
 
 
 def apply_data_patch(data: object, patch: object) -> object:
-    operations = prepare_patch(patch)
+    operations = prepare_patch(patch).operations
     candidate = _mutable(data)
     for index, frozen in enumerate(operations):
         operation = cast("Mapping[str, object]", _mutable(frozen))

@@ -8,15 +8,14 @@ from typing import TYPE_CHECKING, Literal, Protocol
 from gh_slate.codec import validate_slate_name
 from gh_slate.codec.marker import encode_marker, parse_marker
 from gh_slate.errors import ExitCode, GhSlateError
-from gh_slate.github.apply import ApplyReadClient, ApplyRequest
-from gh_slate.github.models import GitHubActor
-from gh_slate.github.store import CommentStore
+from gh_slate.github.apply import ApplyRequest
+from gh_slate.github.store import CommentStore, ReadClient
 from gh_slate.github.target import ResolvedTarget, target_from_comment_url
 from gh_slate.github.write import GhWriteOutcomeUnknown
 from gh_slate.rendering import render_state
 
 if TYPE_CHECKING:
-    from gh_slate.github.models import SlateCandidate
+    from gh_slate.github.models import GitHubActor, SlateCandidate
 
 RecoveryAction = Literal["deleted", "repaired", "unchanged"]
 
@@ -202,39 +201,6 @@ class RecoveryResult:
         if self.recovered:
             value["recovered"] = True
         return value
-
-
-def _controller(
-    reader: ApplyReadClient,
-    target: ResolvedTarget,
-    requested: str | None,
-) -> GitHubActor:
-    actor = reader.current_actor(target.host)
-    if not isinstance(actor, GitHubActor):
-        raise RecoveryError(
-            "current GitHub actor lookup returned an invalid identity",
-            code="github_response_invalid",
-        )
-    if requested is not None:
-        requested_actor = reader.resolve_actor(
-            requested,
-            target.host,
-        )
-        if not isinstance(requested_actor, GitHubActor):
-            raise RecoveryError(
-                "requested GitHub controller lookup returned an invalid identity",
-                code="github_response_invalid",
-            )
-        if requested_actor.id != actor.id:
-            raise _conflict(
-                "requested controller is not the current authenticated actor",
-                code="controller_conflict",
-                requested=requested_actor.login,
-                requested_id=requested_actor.id,
-                current_actor=actor.login,
-                current_actor_id=actor.id,
-            )
-    return actor
 
 
 def _select_candidate(
@@ -494,7 +460,7 @@ def _verify_deleted(
 
 @dataclass(frozen=True, slots=True)
 class RecoveryTransaction:
-    reader: ApplyReadClient
+    reader: ReadClient
     writer: RecoveryWriteClient
 
     def repair(self, request: RepairRequest) -> RecoveryResult:
@@ -503,12 +469,8 @@ class RecoveryTransaction:
                 "repair requires a RepairRequest",
                 code="repair_request_invalid",
             )
-        controller = _controller(
-            self.reader,
-            request.target,
-            request.controller,
-        )
         store = CommentStore(self.reader)
+        controller = store.writer_controller(request.target, request.controller, error_type=RecoveryError)
         initial = _select_candidate(
             store,
             request.target,
@@ -584,12 +546,8 @@ class RecoveryTransaction:
             )
         # DeleteRequest validates the exact destructive confirmation in
         # __post_init__, before this method can perform an actor or comment read.
-        controller = _controller(
-            self.reader,
-            request.target,
-            request.controller,
-        )
         store = CommentStore(self.reader)
+        controller = store.writer_controller(request.target, request.controller, error_type=RecoveryError)
         initial = _select_candidate(
             store,
             request.target,
@@ -643,7 +601,7 @@ class RecoveryTransaction:
 def repair(
     request: RepairRequest,
     *,
-    reader: ApplyReadClient,
+    reader: ReadClient,
     writer: RecoveryWriteClient,
 ) -> RecoveryResult:
     return RecoveryTransaction(
@@ -655,7 +613,7 @@ def repair(
 def delete(
     request: DeleteRequest,
     *,
-    reader: ApplyReadClient,
+    reader: ReadClient,
     writer: RecoveryWriteClient,
 ) -> RecoveryResult:
     return RecoveryTransaction(

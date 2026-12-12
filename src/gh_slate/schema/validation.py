@@ -543,16 +543,33 @@ def validate_data(
 ) -> Mapping[str, JsonValue]:
     """Freeze object-rooted data and validate it against an optional schema."""
 
-    _validate_max_errors(max_errors)
-    frozen = _freeze_data(data)
-    if schema is None:
-        return frozen
+    frozen, _ = validate_snapshot(data, schema, dialect=dialect, max_errors=max_errors)
+    return frozen
 
+
+def validate_snapshot(
+    data: object,
+    schema: SchemaSnapshot | bool | Mapping[str, object] | None,
+    *,
+    dialect: str = JSON_SCHEMA_DIALECT_2020_12,
+    max_errors: int = DEFAULT_MAX_ERRORS,
+) -> tuple[Mapping[str, JsonValue], SchemaSnapshot | None]:
+    """Validate one data/schema pair, including schemas decoded from comments."""
+
+    _validate_max_errors(max_errors)
+    if schema is None:
+        return _freeze_data(data), None
     snapshot = (
         validate_schema(schema.document, dialect=schema.dialect)
         if isinstance(schema, SchemaSnapshot)
         else validate_schema(schema, dialect=dialect)
     )
+    frozen = _freeze_data(data)
+    _check_data(frozen, snapshot, max_errors=max_errors)
+    return frozen, snapshot
+
+
+def _check_data(frozen: Mapping[str, JsonValue], snapshot: SchemaSnapshot, *, max_errors: int) -> None:
     validator_schema = cast(
         "bool | Mapping[str, object]",
         _project_false_schemas(to_validator_value(snapshot.document)),
@@ -602,7 +619,6 @@ def validate_data(
                 "max_errors": max_errors,
             },
         )
-    return frozen
 
 
 def validate_data_json(
@@ -649,5 +665,5 @@ def replace_schema(
     """Validate a replacement schema and current data without side effects."""
 
     snapshot = validate_schema(document, dialect=dialect)
-    validate_data(data, snapshot)
+    _check_data(_freeze_data(data), snapshot, max_errors=DEFAULT_MAX_ERRORS)
     return snapshot

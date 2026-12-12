@@ -9,7 +9,7 @@ from typing import Protocol, cast
 
 from gh_slate.codec import CodecError, decode_comment
 from gh_slate.codec.marker import MANAGED_MARKER_PREFIX, NAME_PATTERN
-from gh_slate.errors import ExitCode
+from gh_slate.errors import ExitCode, GhSlateError
 from gh_slate.github.errors import GitHubReadError
 from gh_slate.github.models import (
     GitHubActor,
@@ -219,6 +219,44 @@ class CommentStore:
                 )
             return self._client.resolve_actor(requested, target.host)
         return self._client.current_actor(target.host)
+
+    def writer_controller(
+        self,
+        target: TargetLike,
+        requested: str | GitHubActor | None,
+        *,
+        error_type: type[GhSlateError],
+    ) -> GitHubActor:
+        """Only write as the authenticated actor, even with an explicit controller."""
+        actor = self._client.current_actor(target.host)
+        if not isinstance(actor, GitHubActor):
+            raise error_type(
+                "current GitHub actor lookup returned an invalid identity",
+                code="github_response_invalid",
+            )
+        if requested is None or (
+            isinstance(requested, str) and requested.isascii() and requested.lower() == actor.login.lower()
+        ):
+            return actor
+        selected = self.controller(target, requested)
+        if not isinstance(selected, GitHubActor):
+            raise error_type(
+                "requested GitHub controller lookup returned an invalid identity",
+                code="github_response_invalid",
+            )
+        if selected.id != actor.id:
+            raise error_type(
+                "requested controller is not the current authenticated actor",
+                code="controller_conflict",
+                exit_code=ExitCode.CONFLICT,
+                details={
+                    "requested": selected.login,
+                    "requested_id": selected.id,
+                    "current_actor": actor.login,
+                    "current_actor_id": actor.id,
+                },
+            )
+        return actor
 
     def comments(self, target: TargetLike) -> tuple[GitHubComment, ...]:
         endpoint = f"repos/{target.repository}/issues/{target.number}/comments?per_page=100"

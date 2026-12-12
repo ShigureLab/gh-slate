@@ -3,14 +3,17 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import replace
 from hashlib import sha256
+from unittest.mock import patch
 
 import pytest
 
 import gh_slate.rendering.engine as engine_module
+import gh_slate.schema.validation as validation
 from gh_slate.codec import (
     CodecError,
     Controller,
     MetaSnapshot,
+    SchemaSnapshot,
     State,
     decode_comment,
     encode_comment,
@@ -23,8 +26,21 @@ from gh_slate.rendering import (
     render,
     render_state,
 )
+from gh_slate.schema import SchemaError, validate_schema
 
 _EMPTY_HASH = "0" * 64
+
+
+def test_render_checks_a_stored_schema_once_even_when_it_is_a_snapshot() -> None:
+    schema = validate_schema({"required": ["job"]})
+    with patch.object(validation, "validate_schema", wraps=validate_schema) as check:
+        rendered = render({"job": "lint"}, jinja_descriptor("ok"), schema=schema, meta=MetaSnapshot.local("ci"))
+    assert rendered.data_schema == schema
+    check.assert_called_once()
+
+    invalid = SchemaSnapshot(dialect=schema.dialect, document={"type": "unknown"})
+    with pytest.raises(SchemaError, match="not valid"):
+        render({}, jinja_descriptor("ok"), schema=invalid, meta=MetaSnapshot.local("ci"))
 
 
 def test_jinja_filters_obey_the_shared_builtin_render_limits() -> None:
