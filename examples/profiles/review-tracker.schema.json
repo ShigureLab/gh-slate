@@ -1,0 +1,52 @@
+{
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "type": "object",
+   "required": ["current", "history", "findings"],
+   "additionalProperties": false,
+   "properties": {
+      "current": { "$ref": "#/$defs/round" },
+      "history": { "type": "array", "items": { "$ref": "#/$defs/round" } },
+      "findings": {
+         "type": "object",
+         "propertyNames": { "pattern": "^F[1-9][0-9]*$" },
+         "additionalProperties": { "$ref": "#/$defs/finding" }
+      }
+   },
+   "if": {
+      "properties": {
+         "current": { "properties": { "outcome": { "const": "approved" } } }
+      }
+   },
+   "then": {
+      "properties": {
+         "findings": {
+            "additionalProperties": {
+               "properties": { "status": { "const": "resolved" } }
+            }
+         }
+      }
+   },
+   "$defs": {
+      "round": {
+         "type": "object",
+         "required": ["head_sha", "outcome", "summary"],
+         "additionalProperties": false,
+         "properties": {
+            "head_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+            "outcome": { "enum": ["changes_requested", "approved", "error"] },
+            "summary": { "type": "string", "minLength": 1 }
+         }
+      },
+      "finding": {
+         "type": "object",
+         "required": ["priority", "status", "message", "url"],
+         "additionalProperties": false,
+         "properties": {
+            "priority": { "enum": ["P1", "P2", "P3"] },
+            "status": { "enum": ["open", "resolved"] },
+            "message": { "type": "string", "minLength": 1 },
+            "url": { "type": "string", "pattern": "^https?://" }
+         }
+      }
+   }
+}

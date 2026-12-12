@@ -1,0 +1,34 @@
+{
+   "current": {
+      "head_sha": "b720de656c2e38226faabca04162c060849db591",
+      "outcome": "changes_requested",
+      "summary": "Quoted fields now work. Empty files were untested at this commit."
+   },
+   "history": [
+      {
+         "head_sha": "ac109d783223eb2157827be790faf035f68d9bde",
+         "outcome": "changes_requested",
+         "summary": "The CSV importer splits quoted fields and drops the failing row number."
+      }
+   ],
+   "findings": {
+      "F2": {
+         "priority": "P1",
+         "status": "resolved",
+         "message": "Keep commas inside quoted fields.",
+         "url": "https://github.com/example/project/pull/42#discussion_r2"
+      },
+      "F10": {
+         "priority": "P3",
+         "status": "resolved",
+         "message": "Include the row number in parse errors.",
+         "url": "https://github.com/example/project/pull/42#discussion_r10"
+      },
+      "F17": {
+         "priority": "P2",
+         "status": "open",
+         "message": "Cover an empty CSV file in the import tests.",
+         "url": "https://github.com/example/project/pull/42#discussion_r17"
+      }
+   }
+}

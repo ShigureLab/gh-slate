@@ -13,51 +13,51 @@ Manage named, data-backed dashboard comments on GitHub Issues and Pull Requests.
    <a href="https://gitmoji.dev"><img alt="Gitmoji" src="https://img.shields.io/badge/gitmoji-%20😜%20😍-FFDD67?style=flat-square"></a>
 </p>
 
+A **slate** stores its data, schema, and template in the same GitHub comment
+as the dashboard. A later run can pick up where you left off using just the
+target, name, and same GitHub account.
+
+> ## Review · Changes requested
+>
+> `b720de65` · Quoted fields now work. Empty files were untested at this commit.
+>
+> | Finding                                                          | Priority | Status   | Request                                      |
+> | ---------------------------------------------------------------- | -------- | -------- | -------------------------------------------- |
+> | [F17](https://github.com/example/project/pull/42#discussion_r17) | P2       | open     | Cover an empty CSV file in the import tests. |
+> | [F2](https://github.com/example/project/pull/42#discussion_r2)   | P1       | resolved | Keep commas inside quoted fields.            |
+> | [F10](https://github.com/example/project/pull/42#discussion_r10) | P3       | resolved | Include the row number in parse errors.      |
+
+In this [multi-round review](examples/profiles/review-tracker.json), a
+[two-operation patch](examples/profiles/resolve-finding.patch.json) changes
+**F17 from open to resolved**. The next review records **Approved** on
+`9fa14418`. The same comment keeps all three findings and both earlier reviews.
+
 ## Install
 
-Requirements:
-
-- Python 3.11 or newer;
-- `gh`, authenticated for the target host;
-- `uv` for the Python tool installation and, on supported Unix platforms, the
-  repository-backed GitHub CLI extension launcher.
-
-Until the first PyPI release, install the Python CLI from a checkout. This is
-also the supported development install on Windows:
-
-```bash
-git clone https://github.com/ShigureLab/gh-slate.git
-cd gh-slate
-uv tool install .
-gh-slate --help
-```
-
-After a release is published to PyPI, install the Python tool with:
+Use Python 3.11 or newer and authenticate `gh` for the target host. Install
+the [PyPI package](https://pypi.org/project/gh-slate/) on Linux, macOS, or Windows:
 
 ```bash
 uv tool install gh-slate
 gh-slate --help
 ```
 
-The PyPI package and `gh-slate` Python CLI are runtime-tested on Linux, macOS,
-and Windows. On macOS/Linux or another Unix environment with Bash and `uv`, the
-repository can instead be installed as a GitHub CLI extension:
+On Unix systems with Bash and `uv`, you can also install the GitHub CLI extension:
 
 ```bash
 gh extension install ShigureLab/gh-slate
 gh slate --help
 ```
 
-The current root extension launcher is a Bash script and is not a supported
-Windows entrypoint; use the Python CLI on Windows. On supported platforms both
-entrypoints expose the same parser. The public names are:
+The examples use `gh slate`. Substitute `gh-slate` with the Python CLI. To
+follow the examples with the exact CLI from this checkout, including changes
+that have yet to reach PyPI, run the following and use `uv run --frozen gh-slate`
+in place of `gh slate`:
 
-```text
-PyPI distribution       gh-slate
-Python import package   gh_slate
-console script          gh-slate
-GitHub repository       gh-slate
-gh extension command    gh slate
+```bash
+git clone https://github.com/ShigureLab/gh-slate.git
+cd gh-slate
+uv run --frozen gh-slate --help
 ```
 
 ### Install the agent skill separately
@@ -80,53 +80,62 @@ gh skill install ShigureLab/gh-slate gh-slate --agent codex --scope user
 
 ## Quick start
 
-Check authentication and local dependencies:
+Run these commands from the repository root. The [example profiles](examples/profiles)
+contain synthetic data. Preview the review locally without contacting GitHub.
 
 ```bash
-gh auth status
+gh slate render review --config examples/profiles/boards.toml --profile review-tracker --data examples/profiles/review-tracker.json
+```
+
+### Create a comment
+
+Choose a test PR where you can post a comment. Replace the target below,
+check your identity, then preview the new comment. Run the last command to
+publish after inspecting the preview. Stop if creation fails. `--mode create`
+requires a fresh slate named `review` for your account on this PR.
+
+```bash
+TARGET=https://github.com/OWNER/REPO/pull/42
 gh slate doctor --json
+gh slate apply review --target "$TARGET" --mode create --config examples/profiles/boards.toml --profile review-tracker --data examples/profiles/review-tracker.json --dry-run --json
+gh slate apply review --target "$TARGET" --mode create --config examples/profiles/boards.toml --profile review-tracker --data examples/profiles/review-tracker.json --json
 ```
 
-Use the checked-in [CI, review, and benchmark profiles](examples/profiles).
-Preview a review locally, then against a real target before publishing:
+### Resolve F17
+
+Read F17 and the current revision. A fresh comment starts at revision `1`.
+Check the visible diff before publishing the patch. Its `test` operation
+requires the finding to be open. Both patches in this walkthrough reuse the
+definition stored on GitHub, so you can leave the local config and templates
+behind.
 
 ```bash
-gh slate render review --config examples/profiles/boards.toml --profile review --data examples/profiles/review-changes.json
-gh slate apply review --target https://github.com/OWNER/REPO/pull/42 --config examples/profiles/boards.toml --profile review --data examples/profiles/review-changes.json --dry-run --json
-gh slate apply review --target https://github.com/OWNER/REPO/pull/42 --config examples/profiles/boards.toml --profile review --data examples/profiles/review-changes.json --json
+gh slate view review --target "$TARGET" --json revision,data.findings.F17
+gh slate apply review --target "$TARGET" --patch examples/profiles/resolve-finding.patch.json --if-revision 1 --dry-run --diff
+gh slate apply review --target "$TARGET" --patch examples/profiles/resolve-finding.patch.json --if-revision 1 --json
 ```
 
-Replace the target URL before publishing. The examples contain synthetic data.
-Use `gh-slate` in place of `gh slate` with the Python CLI.
+### Record the next review
 
-Read the current data and revision, or switch to the approval layout by sending
-a new snapshot. Omitting the profile reuses the definition stored on GitHub:
+The last verdict still describes the commit that was reviewed. After reviewing
+a new commit, explicitly record the outcome. Here the second patch archives
+the previous round and records approval in the same comment. This updates a
+dashboard only. It does not submit a GitHub PR review.
 
 ```bash
-gh slate view review --target https://github.com/OWNER/REPO/pull/42 --json
-gh slate apply review --target https://github.com/OWNER/REPO/pull/42 --data examples/profiles/review-approved.json --json
-gh slate list --target https://github.com/OWNER/REPO/pull/42 --json
-gh slate state export review --target https://github.com/OWNER/REPO/pull/42
-gh slate state verify review --target https://github.com/OWNER/REPO/pull/42 --json
+gh slate view review --target "$TARGET" --json revision,data.current,data.findings.F17.status
+gh slate apply review --target "$TARGET" --patch examples/profiles/approve-review.patch.json --if-revision 2 --dry-run --json
+gh slate apply review --target "$TARGET" --patch examples/profiles/approve-review.patch.json --if-revision 2 --json
+gh slate state verify review --target "$TARGET" --json
+gh slate apply review --target "$TARGET" --mode update --if-revision 3 --dry-run --json
 ```
 
-The review profile maps `data.outcome` to `approved`, `changes_requested`, or
-`error`. Those names belong to the profile; the core only follows its JSON
-Pointer and exact view map. Missing or unknown outcomes fail before writing.
-Each view can have a different layout and schema branch.
+Expect `verified: true`, then `action: unchanged` at revision `3`. For real
+updates use the revision you inspected. If it differs from the example or
+changes before publishing, read the current data and reconsider the edit.
+A stale revision or a failed patch precondition leaves the comment untouched.
 
-For a partial edit, use a standard RFC 6902 patch and the revision read from
-`view --json`. For example, while the review contains finding F17:
-
-```bash
-gh slate apply review --target https://github.com/OWNER/REPO/pull/42 --patch examples/profiles/resolve-finding.patch.json --if-revision 3 --dry-run --json
-```
-
-Replace `3` with the observed revision. Remove `--dry-run` to publish.
-Patch and full data use the same writer. A failed precondition performs no
-write and a no-op preserves the revision.
-
-### Inspect just what changed
+## Inspect just what changed
 
 `view --json` returns the data, metadata, definition summary, and comment
 identity. To read only specific fields, put a comma-separated list of object
@@ -135,7 +144,9 @@ paths after `--json`. The result keeps the original nesting and explicit
 parent object to inspect arrays or keys containing a period or comma.
 
 ```bash
-gh slate view review --target https://github.com/OWNER/REPO/pull/42 --json revision,data.findings.F17
+gh slate view review --target "$TARGET" --json revision,data.findings.F17
+gh slate list --target "$TARGET" --json
+gh slate state export review --target "$TARGET"
 ```
 
 `apply --dry-run --json` reports the intended action, revision, size and
@@ -175,10 +186,15 @@ schema = "review.schema.json"
 view_by = "/outcome"
 
 [profiles.review.views]
-approved = "approved.md.j2"
-changes_requested = "changes.md.j2"
-error = "error.md.j2"
+approved = "review-approved.md.j2"
+changes_requested = "review-changes.md.j2"
+error = "review-error.md.j2"
 ```
+
+The [review tracker](examples/profiles/review-tracker.md.j2) uses one template
+across rounds. The separate `review` profile above demonstrates routing with
+different layouts and schema branches for `approved`, `changes_requested`, and
+`error`. Missing or unknown outcomes fail before publishing.
 
 Single-template definitions also work directly with `--template FILE` and
 optional `--schema FILE`. Profile and direct definition overrides are mutually
