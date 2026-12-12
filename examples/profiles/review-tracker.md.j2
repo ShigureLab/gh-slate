@@ -1,0 +1,25 @@
+{% set labels = {"changes_requested": "Changes requested", "approved": "Approved", "error": "Incomplete"} -%}
+{% set findings = data.findings | dictsort_natural -%}
+## Review · {{ labels[data.current.outcome] }}
+
+{{ data.current.head_sha[:8] | md_code }} · {{ data.current.summary | md_body }}
+{% if findings %}
+| Finding | Priority | Status | Request |
+| --- | --- | --- | --- |
+{% for status in ["open", "resolved"] -%}
+{% for id, finding in findings if finding.status == status -%}
+| {{ id | md_link(finding.url) }} | {{ finding.priority }} | {{ status }} | {{ finding.message }} |
+{% endfor -%}
+{% endfor -%}
+{% else %}
+No findings recorded.
+{% endif -%}
+{% if data.history %}
+<details>
+<summary>Previous reviews ({{ data.history | length }})</summary>
+
+{% for review in data.history -%}
+- {{ review.head_sha[:8] | md_code }} · **{{ labels[review.outcome] }}** · {{ review.summary | md_body }}
+{% endfor %}
+</details>
+{% endif %}

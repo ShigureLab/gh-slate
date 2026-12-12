@@ -8,6 +8,10 @@ approved = "review-approved.md.j2"
 changes_requested = "review-changes.md.j2"
 error = "review-error.md.j2"
 
+[profiles.review-tracker]
+schema = "review-tracker.schema.json"
+template = "review-tracker.md.j2"
+
 [profiles.ci]
 schema = "ci.schema.json"
 template = "ci.md.j2"

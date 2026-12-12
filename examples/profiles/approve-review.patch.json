@@ -1,0 +1,13 @@
+[
+   { "op": "test", "path": "/findings/F17/status", "value": "resolved" },
+   { "op": "move", "from": "/current", "path": "/history/-" },
+   {
+      "op": "add",
+      "path": "/current",
+      "value": {
+         "head_sha": "9fa144187fbf33fa8edf048f7a6c8d19c337eaf4",
+         "outcome": "approved",
+         "summary": "The import tests now cover empty files and quoted fields. Both passed."
+      }
+   }
+]

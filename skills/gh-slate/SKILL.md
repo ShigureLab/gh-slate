@@ -20,10 +20,10 @@ owns encoding, validation, rendering, conflict checks, and publishing.
 
 Choose the command prefix that matches the installation:
 
-| Installation                                                                                           | Command prefix | Platforms                            |
-| ------------------------------------------------------------------------------------------------------ | -------------- | ------------------------------------ |
-| Python CLI (`uv tool install .` from a checkout, or `uv tool install gh-slate` once published to PyPI) | `gh-slate ...` | Linux, macOS, Windows                |
-| GitHub CLI extension (`gh extension install ShigureLab/gh-slate`)                                      | `gh slate ...` | Unix environments with Bash and `uv` |
+| Installation                                                                              | Command prefix | Platforms                            |
+| ----------------------------------------------------------------------------------------- | -------------- | ------------------------------------ |
+| Python CLI (`uv tool install gh-slate` from PyPI, or `uv tool install .` from a checkout) | `gh-slate ...` | Linux, macOS, Windows                |
+| GitHub CLI extension (`gh extension install ShigureLab/gh-slate`)                         | `gh slate ...` | Unix environments with Bash and `uv` |
 
 Both entrypoints expose the same commands and options. Examples below use
 `gh-slate`; substitute `gh slate` when using the extension. Check the installed
@@ -61,8 +61,8 @@ works too; it cannot combine with `--profile`.
 Templates use business `data` and read-only `meta`. Apply fetches target
 identity from GitHub. Offline rendering can use `--meta FILE`; absent metadata
 has null host/repository/target. Store the analyzed revision and run provenance
-in `data.source`, not in live metadata. Producers decide outcomes; missing or
-unknown routed values fail rather than implying success.
+in the data, such as `data.source` or the review tracker’s `data.current`.
+Producers decide outcomes. Missing or unknown routed values fail validation.
 
 Ordinary strings are escaped. Use `md_text`, `md_body`, `md_link`, `md_code`,
 `md_codeblock`, `md_table`, `md_list`, and `md_details` to compose Markdown.
