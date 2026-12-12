@@ -5,6 +5,13 @@ needed YAML files into `.github/workflows/` and keep the referenced
 `examples/actions/scripts`, `schemas`, and `templates` files on the default
 branch.
 
+Set `GH_TOKEN` to `${{ github.token }}` for the steps that call GitHub.
+`gh-slate doctor --json` reports the token's GraphQL viewer and numeric ID.
+On GitHub.com, expect `github-actions[bot]` for this token. The user who
+triggered the run may be different. Use the same bot to update its comment.
+The repository's `actions-identity` job checks the identity and runs
+`apply --dry-run` against each PR with read-only permissions.
+
 - `issue-dashboard.yml` updates one Issue slate.
 - `pull-request-dashboard.yml` handles ordinary same-repository Pull Requests
   without running Pull Request code. It skips forks and Dependabot because

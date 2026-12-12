@@ -8,6 +8,34 @@ on:
   workflow_dispatch:
 
 jobs:
+  actions-identity:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Check the Actions identity and preview a comment on this PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          uv run --frozen gh-slate doctor --json |
+            jq -e 'select(.ok and .actor == "github-actions[bot]" and .actor_id > 0)'
+          uv run --frozen gh-slate apply slate-ci-preview --target "$TARGET" \
+            --controller 'github-actions[bot]' --mode create \
+            --config examples/profiles/boards.toml --profile ci --data examples/profiles/ci.json \
+            --dry-run --json |
+            jq -e --argjson pr "$PR_NUMBER" 'select(.dry_run and .action == "created" and .number == $pr)'
+
   unit-test:
     runs-on: ubuntu-latest
     strategy:

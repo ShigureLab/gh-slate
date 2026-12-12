@@ -30,6 +30,15 @@ ACTOR = "ci-bot"
 ACTOR_ID = 101
 OTHER_ACTOR_ID = 202
 EMPTY_HASH = "0" * 64
+VIEWER_CALL = (
+    "gh",
+    "api",
+    "--hostname",
+    HOST,
+    "graphql",
+    "--raw-field",
+    "query=query { viewer { login id: databaseId } }",
+)
 
 ProcessCall = tuple[tuple[str, ...], float, str | None, int, int]
 
@@ -87,8 +96,8 @@ class RecordingRunner:
             )
         if len(argv) > 1 and argv[1] == "api":
             endpoint = argv[-1]
-            if endpoint == "user":
-                return _json_success({"id": ACTOR_ID, "login": self.actor})
+            if argv == VIEWER_CALL:
+                return _json_success({"data": {"viewer": {"id": ACTOR_ID, "login": self.actor}}})
             if endpoint.casefold() == (f"repos/{REPOSITORY}/issues/{NUMBER}/comments?per_page=100".casefold()):
                 return _json_success(self.pages)
         raise AssertionError(f"unexpected gh invocation: {argv!r}")
@@ -201,6 +210,9 @@ def _assert_only_read_calls(runner: RecordingRunner) -> None:
         assert max_stdout_bytes > 0
         assert max_stderr_bytes > 0
         if len(argv) > 1 and argv[1] == "api":
+            if argv == VIEWER_CALL:
+                assert hostname == HOST
+                continue
             method_index = argv.index("--method")
             assert argv[method_index + 1] == "GET"
             assert "--hostname" in argv
@@ -459,12 +471,12 @@ def test_doctor_checks_host_auth_actor_and_local_runtime_without_writes(
     assert [call[0] for call in runner.calls] == [
         ("gh", "version"),
         ("gh", "auth", "status", "--active", "--hostname", HOST),
-        ("gh", "api", "--hostname", HOST, "--method", "GET", "user"),
+        VIEWER_CALL,
         ("gh", "version"),
         ("gh", "auth", "status", "--active", "--hostname", HOST),
-        ("gh", "api", "--hostname", HOST, "--method", "GET", "user"),
+        VIEWER_CALL,
         ("gh", "version"),
         ("gh", "auth", "status", "--active", "--hostname", HOST),
-        ("gh", "api", "--hostname", HOST, "--method", "GET", "user"),
+        VIEWER_CALL,
     ]
     _assert_only_read_calls(runner)

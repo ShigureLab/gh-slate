@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ctypes
 import io
+import json
 import os
 import signal
 import subprocess
@@ -127,6 +128,8 @@ def test_run_json_rejects_every_non_get_api_method(method: str) -> None:
     [
         ("api", "--method", "GET", "--input", "payload.json", "repos/o/r"),
         ("api", "--method", "GET", "-F", "body=@secret", "repos/o/r"),
+        ("api", "graphql", "--raw-field", "query=query { viewer { login } }"),
+        ("api", "graphql", "--raw-field", "query=query { viewer { login id: databaseId } }", "-f", "extra=x"),
         ("issue", "delete", "42"),
         ("auth", "status", "--show-token", "--json", "hosts"),
         ("auth", "status", "--show-token=true", "--json", "hosts"),
@@ -146,21 +149,20 @@ def test_run_json_rejects_payload_secret_and_side_effect_options(
     assert runner.calls == []
 
 
-def test_current_actor_validates_the_user_response() -> None:
-    runner = FakeRunner(results=[success(b'{"id":583231,"login":"octocat"}')])
+@pytest.mark.parametrize("login", ["octocat", "github-actions[bot]"])
+def test_current_actor_uses_the_token_viewer(login: str) -> None:
+    payload = {"data": {"viewer": {"id": 583231, "login": login}}}
+    runner = FakeRunner(results=[success(json.dumps(payload).encode())])
 
-    assert process(runner).current_actor("github.example.com") == GitHubActor(
-        id=583231,
-        login="octocat",
-    )
+    assert process(runner).current_actor("github.example.com") == GitHubActor(id=583231, login=login)
     assert runner.calls[0][0] == (
         "gh",
         "api",
         "--hostname",
         "github.example.com",
-        "--method",
-        "GET",
-        "user",
+        "graphql",
+        "--raw-field",
+        "query=query { viewer { login id: databaseId } }",
     )
 
 
@@ -169,10 +171,13 @@ def test_current_actor_validates_the_user_response() -> None:
     [
         b"[]",
         b"{}",
-        b'{"id":1,"login":null}',
-        b'{"login":"octocat"}',
-        b'{"id":0,"login":"octocat"}',
-        b'{"id":1.5,"login":"octocat"}',
+        b'{"data":null}',
+        b'{"data":{"viewer":null}}',
+        b'{"data":{"viewer":{"id":1,"login":"octocat"}},"errors":[{"message":"partial"}]}',
+        b'{"data":{"viewer":{"id":1,"login":null}}}',
+        b'{"data":{"viewer":{"login":"octocat"}}}',
+        b'{"data":{"viewer":{"id":0,"login":"octocat"}}}',
+        b'{"data":{"viewer":{"id":1.5,"login":"octocat"}}}',
     ],
 )
 def test_current_actor_rejects_invalid_identity(response: bytes) -> None:
