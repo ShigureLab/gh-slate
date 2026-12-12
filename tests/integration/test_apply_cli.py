@@ -174,6 +174,7 @@ def test_published_comment_verification_and_render_only_update(
     assert run([*verify, "--json"]) == (0 if matches else 2)
     record = json.loads(capsys.readouterr().out)
     assert record["checks"] == {"state": True, "visible": True, "render": matches}
+    assert not {"renderer", "data", "meta", "markdown", "size_bytes"}.intersection(record)
     assert record["verified"] is matches
     assert record["status"] == ("valid" if matches else "rerender_mismatch")
     assert (record["rerender_sha256"] == record["render_sha256"]) is matches
@@ -201,6 +202,7 @@ def test_published_comment_verification_and_render_only_update(
         "view": {"before": None, "after": None},
     }
     assert preview["markdown_diff"] == diff
+    assert not {"data", "meta", "markdown"}.intersection(preview)
     if matches:
         assert diff == ""
     else:
@@ -267,8 +269,23 @@ def test_cli_to_gh_contract_create_update_unchanged_and_readback(
         str(template),
         "--json",
     ]
+    assert run([*create, "--dry-run"]) == 0
+    compact = json.loads(capsys.readouterr().out)
+    assert compact["changes"]["data"] == [{"op": "add", "path": ""}]
+    assert not {"data", "meta", "markdown"}.intersection(compact)
+    assert run([*create, "--dry-run", "--full"]) == 0
+    full = json.loads(capsys.readouterr().out)
+    assert full["changes"]["data"] == [{"op": "add", "path": "", "value": full["data"]}]
+    assert full["meta"]["target"]["url"] == target
+    assert full["data"] == json.loads(data.read_text())
+    assert run([*create[:-1], "--dry-run", "--diff"]) == 0
+    diff = capsys.readouterr().out
+    assert diff.startswith("--- /dev/null\n+++ b/ci.md\n")
+    assert diff.endswith("".join("+" + line for line in full["markdown"].splitlines(keepends=True)))
+    assert backend.comments == []
     assert run(create, prog="gh slate") == 0
     created = json.loads(capsys.readouterr().out)
+    assert compact["state_sha256"] == full["state_sha256"] == created["state_sha256"]
     assert created["action"] == "created"
     assert created["revision"] == 1
 
@@ -484,7 +501,6 @@ def test_multi_view_updates_switch_one_comment_without_local_files(tmp_path, mon
 
 def test_patch_cli_cross_view_final_validation_and_stdin(tmp_path, monkeypatch, capsys):
     from io import StringIO
-    from pathlib import Path
     from shutil import copytree
 
     backend = FakeGhBackend(page_url=f"https://{HOST}/{REPOSITORY}/pull/{NUMBER}")
@@ -492,6 +508,7 @@ def test_patch_cli_cross_view_final_validation_and_stdin(tmp_path, monkeypatch, 
         reader=GhProcess(runner=ReadRunner(backend)), writer=GhWriteProcess(runner=WriteRunner(backend))
     )
     monkeypatch.setattr(apply_commands, "_new_transaction", lambda: transaction)
+    monkeypatch.setattr(read_commands, "_new_process", lambda: transaction.reader)
     profiles = tmp_path / "definitions"
     copytree(Path(__file__).parents[2] / "examples/profiles", profiles)
     base = ["apply", "review", "--target", backend.page_url, "--json"]
@@ -510,6 +527,19 @@ def test_patch_cli_cross_view_final_validation_and_stdin(tmp_path, monkeypatch, 
         == 0
     )
     created = json.loads(capsys.readouterr().out)
+    query = ["view", "review", "--target", backend.page_url, "--json"]
+    assert run([*query, "revision,data.findings.F17.status,data.findings.F17.url"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "revision": 1,
+        "data": {"findings": {"F17": {"status": "open", "url": "https://github.com/example/project/pull/42"}}},
+    }
+    assert run([*query, "data.findings.F17, data.findings.F17.status"]) == 0
+    assert "message" in json.loads(capsys.readouterr().out)["data"]["findings"]["F17"]
+    for invalid in ("data.findings.F18", "revision,", "data..F17", "revision.value", ""):
+        assert run([*query, invalid]) == 2
+        output = capsys.readouterr()
+        assert output.out == ""
+        assert json.loads(output.err)["error"]["code"] == "json_field_invalid"
     operations = [
         {"op": "replace", "path": "/outcome", "value": "approved"},
         {"op": "remove", "path": "/findings"},
@@ -519,7 +549,16 @@ def test_patch_cli_cross_view_final_validation_and_stdin(tmp_path, monkeypatch, 
     patch.write_text(json.dumps(operations))
     update = [*base, "--patch", str(patch), "--if-revision", "1"]
     assert run([*update, "--dry-run"]) == 0
+    compact = json.loads(capsys.readouterr().out)
+    assert compact["changes"]["data"] == [
+        {"op": "remove", "path": "/findings"},
+        {"op": "replace", "path": "/outcome"},
+        {"op": "add", "path": "/summary"},
+    ]
+    assert run([*update, "--dry-run", "--full"]) == 0
     preview = json.loads(capsys.readouterr().out)
+    assert preview["state_sha256"] == compact["state_sha256"]
+    assert preview["changes"]["data"][-1]["value"] == "All findings resolved"
     assert preview["changes"]["view"] == {"before": "changes_requested", "after": "approved"}
     assert preview["data"] == {
         "source": json.loads((profiles / "review-changes.json").read_text())["source"],

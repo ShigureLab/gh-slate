@@ -4,7 +4,8 @@ import os
 import sys
 import webbrowser
 from collections import defaultdict
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, cast
 
 from gh_slate.codec import canonical_json_bytes, validate_slate_name
 from gh_slate.codec.meta import MetaSnapshot
@@ -66,7 +67,7 @@ def _read_slate(
     return target, slate
 
 
-def _view_record(
+def _identity_record(
     target: ResolvedTarget,
     slate: ManagedSlate,
 ) -> dict[str, object]:
@@ -81,17 +82,48 @@ def _view_record(
         "controller": state.controller.login,
         "revision": state.revision,
         "status": slate.status,
-        "size_bytes": slate.decoded.sizes.budget(),
         "state_sha256": slate.decoded.state_sha256,
         "render_sha256": slate.decoded.expected_render_sha256,
         "actual_render_sha256": slate.decoded.actual_render_sha256,
+    }
+
+
+def _view_record(target: ResolvedTarget, slate: ManagedSlate) -> dict[str, object]:
+    state = slate.decoded.state
+    return {
+        **_identity_record(target, slate),
+        "size_bytes": slate.decoded.sizes.budget(),
         "schema": state.data_schema is not None,
         "profile": state.renderer.config.get("profile"),
         "view": selected_view(state.renderer, state.data),
         "data": state.data,
         "meta": state.meta.to_json(),
-        "renderer": state.renderer.to_json(),
     }
+
+
+def _select_fields(record: Mapping[str, object], fields: str) -> dict[str, object]:
+    """Project literal object fields, retaining nesting and explicit nulls."""
+    paths = [field.strip().split(".") for field in fields.split(",")]
+    result: dict[str, object] = {}
+    # Children first lets a parent selection replace a partial object without
+    # ever mutating the original record.
+    for path in sorted(paths, key=len, reverse=True):
+        source: object = record
+        output = result
+        for index, key in enumerate(path):
+            if not key or not isinstance(source, Mapping) or key not in source:
+                raise GitHubReadError(
+                    f"unknown JSON field: {'.'.join(path)}",
+                    code="json_field_invalid",
+                    exit_code=ExitCode.VALIDATION,
+                    details={"field": ".".join(path)},
+                )
+            source = source[key]
+            if index == len(path) - 1:
+                output[key] = source
+            else:
+                output = cast("dict[str, object]", output.setdefault(key, {}))
+    return result
 
 
 def run_view(args: Namespace) -> int:
@@ -104,8 +136,9 @@ def run_view(args: Namespace) -> int:
             )
         print(f"opened {slate.comment.url}")
         return 0
-    if args.json:
-        _write_json(_view_record(target, slate))
+    if args.json is not False:
+        record = _view_record(target, slate)
+        _write_json(_select_fields(record, args.json) if isinstance(args.json, str) else record)
     else:
         if slate.decoded.drifted:
             _warning(
@@ -249,7 +282,7 @@ def run_state_verify(args: Namespace) -> int:
     if args.json:
         _write_json(
             {
-                **_view_record(target, slate),
+                **_identity_record(target, slate),
                 "status": slate.status if reproduced else "rerender_mismatch",
                 "verified": reproduced and not decoded.drifted,
                 "checks": {"state": True, "visible": not decoded.drifted, "render": reproduced},
