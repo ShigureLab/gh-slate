@@ -249,6 +249,7 @@ def test_view_default_json_and_web_are_read_only(
         "data": {"status": "ready"},
         "meta": managed.state.to_json()["meta"],
         "state_sha256": managed.encoded.state_sha256,
+        "size_bytes": managed.encoded.sizes.budget(),
         "status": "valid",
         "url": comment["html_url"],
     }

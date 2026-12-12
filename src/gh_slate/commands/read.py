@@ -81,6 +81,7 @@ def _view_record(
         "controller": state.controller.login,
         "revision": state.revision,
         "status": slate.status,
+        "size_bytes": slate.decoded.sizes.budget(),
         "state_sha256": slate.decoded.state_sha256,
         "render_sha256": slate.decoded.expected_render_sha256,
         "actual_render_sha256": slate.decoded.actual_render_sha256,

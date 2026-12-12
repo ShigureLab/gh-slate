@@ -27,7 +27,7 @@ from gh_slate.github.target import (
 )
 from gh_slate.github.write import GhWriteOutcomeUnknown, GhWriteTimeout
 from gh_slate.patching import apply_data_patch, data_diff, prepare_patch
-from gh_slate.rendering import render
+from gh_slate.rendering import MaterializedComment, render_snapshot
 from gh_slate.rendering.routing import selected_view
 
 if TYPE_CHECKING:
@@ -471,7 +471,7 @@ def _desired_state(
     *,
     controller: GitHubActor,
     meta: MetaSnapshot,
-) -> tuple[State, str, str, str, bool]:
+) -> tuple[MaterializedComment, bool]:
     previous = None if existing is None else existing.state
     if previous is None:
         data = {} if request.data is None else request.data
@@ -484,15 +484,11 @@ def _desired_state(
                 exit_code=ExitCode.VALIDATION,
                 hints=("pass --profile or --template",),
             )
-        reuse_renderer = False
-        reuse_schema = False
     else:
         data = previous.data if request.data is None else request.data
         renderer = previous.renderer if request.renderer is None else request.renderer
         replacing_schema = request.replace_schema or request.data_schema is not None
         schema = request.data_schema if replacing_schema else previous.data_schema
-        reuse_renderer = request.renderer is None
-        reuse_schema = not replacing_schema
 
     if request.patch is not None:
         assert previous is not None
@@ -502,31 +498,24 @@ def _desired_state(
         login=controller.login,
         id=controller.id,
     )
-    rendered = render(
+    rendered = render_snapshot(
         data,
         renderer,
         schema=schema,
         meta=meta,
     )
-    stored_schema = previous.data_schema if previous is not None and reuse_schema else rendered.data_schema
     draft = StateDraft(
         name=request.name,
         meta=meta,
         controller=stored_controller,
         data=rendered.data,
-        data_schema=stored_schema,
-        renderer=(renderer if reuse_renderer else rendered.renderer),
+        data_schema=rendered.data_schema,
+        renderer=rendered.renderer,
         render_sha256=rendered.render_sha256,
     )
     revision = resolve_revision(draft, previous=previous)
     encoded = encode_comment(revision.state, rendered.markdown)
-    return (
-        revision.state,
-        rendered.markdown,
-        encoded.body,
-        encoded.state_sha256,
-        revision.changed,
-    )
+    return MaterializedComment(revision.state, rendered, encoded), revision.changed
 
 
 def _revalidate_before_write(
@@ -785,15 +774,13 @@ def _result(
     action: ApplyAction,
     request: ApplyRequest,
     canonical: ResolvedTarget,
-    state: State,
-    state_sha256: str,
+    desired: MaterializedComment,
     existing: _Existing | None,
-    dry_run: bool = False,
     recovered: bool = False,
-    markdown: str | None = None,
 ) -> ApplyResult:
+    state = desired.state
     preview = None
-    if dry_run:
+    if request.dry_run:
         previous = None if existing is None else existing.state
         previous_view = None if previous is None else selected_view(previous.renderer, previous.data)
         definition = {
@@ -809,6 +796,7 @@ def _result(
             }
         )
         preview = {
+            "size_bytes": desired.encoded.sizes.budget(),
             "data": state.data,
             "meta": state.meta.to_json(),
             "changes": {
@@ -817,7 +805,7 @@ def _result(
                 else data_diff(previous.data, state.data),
                 "definition": canonical_json_bytes(definition) != canonical_json_bytes(old_definition),
                 "meta": previous is None or previous.meta != state.meta,
-                "view": {"before": previous_view, "after": selected_view(state.renderer, state.data)},
+                "view": {"before": previous_view, "after": desired.rendered.view},
             },
         }
     return ApplyResult(
@@ -828,12 +816,12 @@ def _result(
         comment_id=(None if existing is None else existing.comment.id),
         url=(None if existing is None else existing.comment.url),
         revision=state.revision,
-        state_sha256=state_sha256,
-        dry_run=dry_run,
+        state_sha256=desired.encoded.state_sha256,
+        dry_run=request.dry_run,
         recovered=recovered,
-        markdown=markdown if dry_run else None,
+        markdown=desired.rendered.markdown if request.dry_run else None,
         meta_source="github",
-        view=selected_view(state.renderer, state.data),
+        view=desired.rendered.view,
         preview=preview,
     )
 
@@ -863,7 +851,7 @@ class ApplyTransaction:
             self.reader,
             existing,
         )
-        state, markdown, body, intended_hash, changed = _desired_state(
+        desired, changed = _desired_state(
             request,
             existing,
             controller=controller,
@@ -871,27 +859,13 @@ class ApplyTransaction:
         )
         action: ApplyAction = "created" if existing is None else "updated"
 
-        if not changed:
+        if not changed or request.dry_run:
             return _result(
-                action="unchanged",
+                action=action if changed else "unchanged",
                 request=request,
                 canonical=canonical,
-                state=state,
-                state_sha256=intended_hash,
+                desired=desired,
                 existing=existing,
-                dry_run=request.dry_run,
-                markdown=markdown,
-            )
-        if request.dry_run:
-            return _result(
-                action=action,
-                request=request,
-                canonical=canonical,
-                state=state,
-                state_sha256=intended_hash,
-                existing=existing,
-                dry_run=True,
-                markdown=markdown,
             )
 
         _revalidate_before_write(
@@ -901,7 +875,7 @@ class ApplyTransaction:
             initial=existing,
         )
         expected_comment_id = None if existing is None else existing.comment.id
-        payload = {"body": body}
+        payload = {"body": desired.encoded.body}
         try:
             if existing is None:
                 response = self.writer.post(
@@ -920,7 +894,7 @@ class ApplyTransaction:
                 store,
                 request,
                 controller=controller,
-                intended_state_sha256=intended_hash,
+                intended_state_sha256=desired.encoded.state_sha256,
                 expected_comment_id=expected_comment_id,
                 response_id=None,
                 recovery_kind=("timeout" if isinstance(error, GhWriteTimeout) else "ambiguous"),
@@ -930,8 +904,7 @@ class ApplyTransaction:
                 action=action,
                 request=request,
                 canonical=canonical,
-                state=state,
-                state_sha256=intended_hash,
+                desired=desired,
                 existing=verified,
                 recovered=True,
             )
@@ -940,7 +913,7 @@ class ApplyTransaction:
             store,
             request,
             controller=controller,
-            intended_state_sha256=intended_hash,
+            intended_state_sha256=desired.encoded.state_sha256,
             expected_comment_id=expected_comment_id,
             response=response,
             previous_state_sha256=(None if existing is None else existing.state_sha256),
@@ -949,8 +922,7 @@ class ApplyTransaction:
             action=action,
             request=request,
             canonical=canonical,
-            state=state,
-            state_sha256=intended_hash,
+            desired=desired,
             existing=verified,
             recovered=recovered,
         )

@@ -8,6 +8,7 @@ from gh_slate.rendering.engine import (
     jinja_descriptor,
     materialize_comment,
     render,
+    render_snapshot,
     render_state,
 )
 from gh_slate.rendering.errors import RenderingError
@@ -31,5 +32,6 @@ __all__ = [
     "jinja_descriptor",
     "materialize_comment",
     "render",
+    "render_snapshot",
     "render_state",
 ]
