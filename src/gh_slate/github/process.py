@@ -35,6 +35,9 @@ class GhProcessLimits:
 
 DEFAULT_GH_PROCESS_LIMITS = GhProcessLimits()
 _PROCESS_CLEANUP_TIMEOUT_SECONDS = 1.0
+# Installation tokens (including Actions' GITHUB_TOKEN) have a viewer but cannot
+# use GET /user. Keep this one query fixed, with no caller-supplied variables.
+_VIEWER_QUERY = ("api", "graphql", "--raw-field", "query=query { viewer { login id: databaseId } }")
 
 
 class _ProcessTree(Protocol):
@@ -363,6 +366,9 @@ def _validate_read_only(arguments: tuple[str, ...]) -> None:
     if not arguments:
         raise _error("gh command must not be empty", code="gh_argument_invalid")
 
+    if arguments == _VIEWER_QUERY:
+        return
+
     if arguments[0] == "api":
         _api_method(arguments)
         return
@@ -566,8 +572,8 @@ class GhProcess:
         hostname: str | None = None,
     ) -> JsonValue:
         normalized = tuple(_validate_argument(argument, subject="gh argument") for argument in arguments)
-        normalized = _with_hostname(normalized, hostname)
         _validate_read_only(normalized)
+        normalized = _with_hostname(normalized, hostname)
         stdout, _stderr = self._invoke(normalized, hostname=hostname)
         try:
             return strict_loads(
@@ -614,7 +620,12 @@ class GhProcess:
         )
 
     def current_actor(self, hostname: str | None = None) -> GitHubActor:
-        return _actor(self.api_get("user", hostname=hostname))
+        response = self.run_json(_VIEWER_QUERY, hostname=hostname)
+        if isinstance(response, Mapping) and not response.get("errors"):
+            data = response.get("data")
+            if isinstance(data, Mapping):
+                return _actor(data.get("viewer"))
+        raise _error("GitHub viewer query failed", code="gh_response_invalid")
 
     def resolve_actor(
         self,

@@ -156,6 +156,8 @@ def _argument_value(
 def _api_request(arguments: list[str]) -> tuple[str, str, bool, str | None]:
     method = (_argument_value(arguments, "--method") or "GET").upper()
     hostname = _argument_value(arguments, "--hostname") or os.environ.get("GH_HOST")
+    if arguments[-3:] == ["graphql", "--raw-field", "query=query { viewer { login id: databaseId } }"]:
+        return "QUERY", "viewer", False, hostname
     value_options = {"--hostname", "--method", "--input", "--jq"}
     endpoints: list[str] = []
     index = 1
@@ -260,12 +262,10 @@ def _perform_api(
     comments_endpoint = f"repos/{repository}/issues/{number}/comments?per_page=100"
     comment_route = f"repos/{repository}/issues/comments/"
 
+    if method == "QUERY" and endpoint == "viewer":
+        return {"data": {"viewer": {"id": state["actor_id"], "login": state["actor"]}}}
+
     if method == "GET":
-        if endpoint == "user":
-            return {
-                "id": state["actor_id"],
-                "login": state["actor"],
-            }
         if endpoint.startswith("users/"):
             login = unquote(endpoint.removeprefix("users/"))
             if login.casefold() != str(state["actor"]).casefold():

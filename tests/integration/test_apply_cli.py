@@ -49,8 +49,6 @@ class FakeGhBackend:
         paginate: bool,
     ) -> ProcessResult:
         self.events.append(("GET", endpoint, hostname))
-        if endpoint == "user":
-            return _result({"id": ACTOR_ID, "login": ACTOR})
         if endpoint == f"repos/{REPOSITORY}/issues/{NUMBER}":
             return _result({"html_url": self.page_url, "node_id": "I_target"})
         if endpoint == self.comments_endpoint:
@@ -111,6 +109,9 @@ class ReadRunner:
         assert max_stdout_bytes > 0
         assert max_stderr_bytes > 0
         assert argv[0:2] == ("gh", "api")
+        if argv[-3:] == ("graphql", "--raw-field", "query=query { viewer { login id: databaseId } }"):
+            self.backend.events.append(("QUERY", "viewer", hostname))
+            return _result({"data": {"viewer": {"id": ACTOR_ID, "login": ACTOR}}})
         assert argv[argv.index("--method") + 1] == "GET"
         return self.backend.get(
             argv[-1],
@@ -209,7 +210,7 @@ def test_published_comment_verification_and_render_only_update(
         assert '-<a href="https://example.org/review/1">F1</a>' in diff
         assert '+<a href="https://example.org/review/1"><span>F1</span></a>' in diff
         assert "gh-slate:" not in diff
-    assert all(event[0] == "GET" for event in backend.events)
+    assert all(event[0] in {"GET", "QUERY"} for event in backend.events)
     assert run([*base, "--json"]) == 0
     published = json.loads(capsys.readouterr().out)
     assert published["action"] == ("unchanged" if matches else "updated")
@@ -219,7 +220,7 @@ def test_published_comment_verification_and_render_only_update(
     assert json.loads(capsys.readouterr().out)["verified"] is True
     assert run(["apply", *args, "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["action"] == "unchanged"
-    assert [method for method, *_ in backend.events if method != "GET"] == ([] if matches else ["PATCH"])
+    assert [method for method, *_ in backend.events if method not in {"GET", "QUERY"}] == ([] if matches else ["PATCH"])
 
 
 @pytest.mark.parametrize("kind", ["issues", "pull"])
