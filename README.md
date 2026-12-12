@@ -135,6 +135,12 @@ state, compressed, and encoded limits. Local `render` reserves room for an
 unknown controller and revision. Target previews use the exact publishable
 comment, so a near-limit candidate can still fit even if local preview fails.
 
+Add `--diff` to `apply --dry-run` for a unified diff of just the visible
+Markdown. Combine it with `--json` for a `markdown_diff` field. The preview
+reports `changes.render` separately from data, definition, controller, target
+metadata, and view changes. A change to Markdown helpers alone can update the
+render hash and advance the revision.
+
 ## Definitions and templates
 
 Configuration is explicit: `--config FILE` overrides `GH_SLATE_CONFIG`.
@@ -242,6 +248,15 @@ gh slate delete review --target https://github.com/OWNER/REPO/pull/42 --confirm 
 ```
 
 ## Publishing guarantees
+
+`state verify --json` checks the stored state, visible Markdown, and current
+renderer independently. A corrupt comment fails with `slate_corrupt` on stderr.
+For decodable comments, `checks.visible` detects edits and `checks.render`
+reports whether the installed renderer reproduces the stored hash. A render
+mismatch exits 2 (`rerender_mismatch`), visible drift alone exits 4, and both
+checks must pass for success. If only rendering changed, preview with
+`apply NAME --target URL --if-revision N --dry-run --diff` before publishing
+the new rendering. Repair requires an exact reproduction.
 
 Names are scoped to target and controller; they match
 `[a-z0-9][a-z0-9._-]{0,63}` and cannot contain `--`. Default apply mode is `upsert`;

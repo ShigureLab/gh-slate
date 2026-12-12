@@ -244,6 +244,11 @@ def build_parser(*, prog: str | None = None) -> argparse.ArgumentParser:
         action="store_true",
         help="validate and render without writing GitHub",
     )
+    apply_parser.add_argument(
+        "--diff",
+        action="store_true",
+        help="show a unified diff of visible Markdown (requires --dry-run)",
+    )
     apply_output = apply_parser.add_mutually_exclusive_group()
     apply_output.add_argument(
         "--json",

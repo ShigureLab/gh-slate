@@ -31,6 +31,7 @@ from gh_slate.rendering import MaterializedComment, render_snapshot
 from gh_slate.rendering.routing import selected_view
 
 if TYPE_CHECKING:
+    from gh_slate.codec import DecodedComment
     from gh_slate.github.models import GitHubComment, SlateCandidate
 
 ApplyMode = Literal["create", "update", "upsert"]
@@ -212,6 +213,7 @@ class ApplyResult:
     meta_source: str | None = None
     view: str | None = None
     preview: Mapping[str, object] | None = None
+    previous_markdown: str | None = None
 
     def to_json(self) -> dict[str, object]:
         value: dict[str, object] = {
@@ -251,16 +253,18 @@ class _Existing:
         return self.candidate.comment
 
     @property
-    def state(self) -> State:
+    def decoded(self) -> DecodedComment:
         decoded = self.candidate.decoded
         assert decoded is not None
-        return decoded.state
+        return decoded
+
+    @property
+    def state(self) -> State:
+        return self.decoded.state
 
     @property
     def state_sha256(self) -> str:
-        decoded = self.candidate.decoded
-        assert decoded is not None
-        return decoded.state_sha256
+        return self.decoded.state_sha256
 
 
 def _conflict(
@@ -769,6 +773,32 @@ def _verify_post_write(
             ) from None
 
 
+def _definition_bytes(state: State) -> bytes:
+    return canonical_json_bytes(
+        {
+            "renderer": state.renderer.to_json(),
+            "schema": None if state.data_schema is None else state.data_schema.to_json(),
+        }
+    )
+
+
+def _changes(previous: State | None, desired: MaterializedComment) -> dict[str, object]:
+    state = desired.state
+    return {
+        "data": [{"op": "add", "path": "", "value": state.data}]
+        if previous is None
+        else data_diff(previous.data, state.data),
+        "definition": previous is None or _definition_bytes(previous) != _definition_bytes(state),
+        "meta": previous is None or previous.meta != state.meta,
+        "controller": previous is None or previous.controller != state.controller,
+        "render": previous is None or previous.render_sha256 != state.render_sha256,
+        "view": {
+            "before": None if previous is None else selected_view(previous.renderer, previous.data),
+            "after": desired.rendered.view,
+        },
+    }
+
+
 def _result(
     *,
     action: ApplyAction,
@@ -781,32 +811,11 @@ def _result(
     state = desired.state
     preview = None
     if request.dry_run:
-        previous = None if existing is None else existing.state
-        previous_view = None if previous is None else selected_view(previous.renderer, previous.data)
-        definition = {
-            "renderer": state.renderer.to_json(),
-            "schema": None if state.data_schema is None else state.data_schema.to_json(),
-        }
-        old_definition = (
-            None
-            if previous is None
-            else {
-                "renderer": previous.renderer.to_json(),
-                "schema": None if previous.data_schema is None else previous.data_schema.to_json(),
-            }
-        )
         preview = {
             "size_bytes": desired.encoded.sizes.budget(),
             "data": state.data,
             "meta": state.meta.to_json(),
-            "changes": {
-                "data": [{"op": "add", "path": "", "value": state.data}]
-                if previous is None
-                else data_diff(previous.data, state.data),
-                "definition": canonical_json_bytes(definition) != canonical_json_bytes(old_definition),
-                "meta": previous is None or previous.meta != state.meta,
-                "view": {"before": previous_view, "after": desired.rendered.view},
-            },
+            "changes": _changes(None if existing is None else existing.state, desired),
         }
     return ApplyResult(
         action=action,
@@ -823,6 +832,7 @@ def _result(
         meta_source="github",
         view=desired.rendered.view,
         preview=preview,
+        previous_markdown=existing.decoded.visible_markdown if request.dry_run and existing else None,
     )
 
 

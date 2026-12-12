@@ -197,26 +197,27 @@ def run_list(args: Namespace) -> int:
     return 0
 
 
-def _verified_render(slate: ManagedSlate) -> str:
-    rendered = render_state(
-        slate.decoded.state,
+def _rerender_error(target: ResolvedTarget, slate: ManagedSlate, actual: str) -> GitHubReadError:
+    hint = (
+        "inspect the visible edits and exported state before choosing a recovery"
+        if slate.decoded.drifted
+        else f"preview with apply {slate.name} --target {target.url} --dry-run --diff --if-revision {slate.decoded.state.revision}"
     )
-    if rendered.render_sha256 != slate.decoded.expected_render_sha256:
-        raise GitHubReadError(
-            "stored state no longer renders to its recorded hash",
-            code="rerender_mismatch",
-            exit_code=ExitCode.VALIDATION,
-            details={
-                "expected": slate.decoded.expected_render_sha256,
-                "actual": rendered.render_sha256,
-            },
-        )
-    return rendered.markdown
+    return GitHubReadError(
+        "stored state no longer renders to its recorded hash",
+        code="rerender_mismatch",
+        exit_code=ExitCode.VALIDATION,
+        details={"expected": slate.decoded.expected_render_sha256, "actual": actual},
+        hints=(hint,),
+    )
 
 
 def run_remote_render(args: Namespace) -> int:
     target, slate = _read_slate(args)
-    markdown = _verified_render(slate)
+    rendered = render_state(slate.decoded.state)
+    if rendered.render_sha256 != slate.decoded.expected_render_sha256:
+        raise _rerender_error(target, slate, rendered.render_sha256)
+    markdown = rendered.markdown
     if slate.decoded.drifted:
         _warning(
             "render_drift",
@@ -242,27 +243,37 @@ def run_state_export(args: Namespace) -> int:
 
 def run_state_verify(args: Namespace) -> int:
     target, slate = _read_slate(args)
-    _verified_render(slate)
-    record = {
-        **_view_record(target, slate),
-        "verified": not slate.decoded.drifted,
-    }
+    decoded = slate.decoded
+    rendered = render_state(decoded.state)
+    reproduced = rendered.render_sha256 == decoded.expected_render_sha256
     if args.json:
-        _write_json(record)
-    elif slate.decoded.drifted:
+        _write_json(
+            {
+                **_view_record(target, slate),
+                "status": slate.status if reproduced else "rerender_mismatch",
+                "verified": reproduced and not decoded.drifted,
+                "checks": {"state": True, "visible": not decoded.drifted, "render": reproduced},
+                "rerender_sha256": rendered.render_sha256,
+            }
+        )
+    elif not reproduced:
+        raise _rerender_error(target, slate, rendered.render_sha256)
+    elif decoded.drifted:
         raise GitHubReadError(
             "visible Markdown differs from the stored render hash",
             code="render_drift",
             exit_code=ExitCode.CONFLICT,
             details={
-                "expected": slate.decoded.expected_render_sha256,
-                "actual": slate.decoded.actual_render_sha256,
+                "expected": decoded.expected_render_sha256,
+                "actual": decoded.actual_render_sha256,
             },
             hints=("use repair --from-state to restore the projection, or edit canonical typed data instead",),
         )
     else:
-        print(f"verified {slate.name} revision={slate.decoded.state.revision} state={slate.decoded.state_sha256}")
-    return 0 if not slate.decoded.drifted else int(ExitCode.CONFLICT)
+        print(f"verified {slate.name} revision={decoded.state.revision} state={decoded.state_sha256}")
+    if not reproduced:
+        return int(ExitCode.VALIDATION)
+    return int(ExitCode.CONFLICT) if decoded.drifted else 0
 
 
 def run_doctor(args: Namespace) -> int:
