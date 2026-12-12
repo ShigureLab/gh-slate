@@ -292,9 +292,8 @@ def test_create_uses_canonical_target_metadata_and_exactly_one_post() -> None:
     assert result.repository == REPOSITORY
     assert result.number == NUMBER
     assert result.revision == 1
-    assert result.dry_run is False
     assert result.recovered is False
-    assert result.markdown is None
+    assert result.preview is None
     assert remote.comment_reads == 3
     assert [call[0] for call in remote.write_calls] == ["POST"]
     assert remote.write_calls[0][1] == (f"repos/{REPOSITORY}/issues/{NUMBER}/comments")
@@ -455,12 +454,14 @@ def test_unchanged_and_dry_run_complete_local_pipeline_without_a_write() -> None
     )
     assert preview.action == "updated"
     assert preview.comment_id == 7
-    assert preview.markdown == "- preview\n"
+    assert preview.preview is not None
+    assert preview.preview.rendered.markdown == "- preview\n"
     assert preview.revision == 2
     assert dry_run_remote.comment_reads == 1
     assert dry_run_remote.write_calls == []
     assert preview.to_json()["dry_run"] is True
-    assert preview.to_json()["markdown"] == "- preview\n"
+    assert not {"markdown", "data", "meta"}.intersection(preview.to_json())
+    assert preview.to_json(full=True)["markdown"] == "- preview\n"
 
 
 def test_apply_uses_exact_comment_budget_for_create_update_and_noop() -> None:
@@ -506,7 +507,7 @@ def test_dry_run_create_has_null_remote_identity() -> None:
     assert result.action == "created"
     assert result.comment_id is None
     assert result.url is None
-    assert result.markdown == "- null\n"
+    assert result.to_json(full=True)["markdown"] == "- null\n"
     assert remote.comment_reads == 1
     assert remote.write_calls == []
 
@@ -1077,7 +1078,6 @@ def test_result_json_only_adds_conditional_recovery_fields() -> None:
         url=f"{ISSUE_URL}#issuecomment-7",
         revision=2,
         state_sha256="a" * 64,
-        markdown="not serialized",
     )
 
     assert ordinary.to_json() == {
@@ -1175,7 +1175,7 @@ def test_patch_changes_stable_key_and_preserves_envelope():
     _create(remote)
     before = _stored(remote)
     operations = [{"op": "replace", "path": "/findings/F17/status", "value": "resolved"}]
-    preview = _apply(remote, patch=operations, if_revision=1, dry_run=True).to_json()
+    preview = _apply(remote, patch=operations, if_revision=1, dry_run=True).to_json(full=True)
     changes = cast("dict[str, object]", preview["changes"])
     assert changes["data"] == operations
     assert changes["definition"] is False

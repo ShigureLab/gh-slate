@@ -127,7 +127,6 @@ def _run_local_render(args: Namespace) -> int:
                     "data": result.data,
                     "meta": result.meta.to_json(),
                     "meta_source": "fixture" if meta_file is not None else "local",
-                    "renderer": result.renderer.to_json(),
                     "profile": result.renderer.config.get("profile"),
                     "view": result.view,
                 }

@@ -122,10 +122,27 @@ For a partial edit, use a standard RFC 6902 patch and the revision read from
 gh slate apply review --target https://github.com/OWNER/REPO/pull/42 --patch examples/profiles/resolve-finding.patch.json --if-revision 3 --dry-run --json
 ```
 
-Replace `3` with the observed revision. The dry-run reports candidate data,
-Markdown, data changes, definition/meta changes, and view transitions. Remove
-`--dry-run` to publish. Patch and full data use the same writer; failure performs
-no write and a no-op preserves revision.
+Replace `3` with the observed revision. Remove `--dry-run` to publish.
+Patch and full data use the same writer. A failed precondition performs no
+write and a no-op preserves the revision.
+
+### Inspect just what changed
+
+`view --json` returns the data, metadata, definition summary, and comment
+identity. To read only specific fields, put a comma-separated list of object
+paths after `--json`. The result keeps the original nesting and explicit
+`null` values. Unknown fields fail with `json_field_invalid`. Select a whole
+parent object to inspect arrays or keys containing a period or comma.
+
+```bash
+gh slate view review --target https://github.com/OWNER/REPO/pull/42 --json revision,data.findings.F17
+```
+
+`apply --dry-run --json` reports the intended action, revision, size and
+changes. Each data change names its operation and JSON Pointer path. For
+the full candidate data, metadata, Markdown and operation values, add
+`--full`. Plain `--dry-run` prints Markdown. Use `state export` for the
+complete stored templates and schema.
 
 `view --json` and `apply --dry-run --json` report `size_bytes` for the stored
 and candidate comment respectively. Each component reports `used`, `limit`,

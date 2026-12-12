@@ -240,7 +240,6 @@ def test_view_default_json_and_web_are_read_only(
         "name": "ci",
         "number": NUMBER,
         "render_sha256": managed.rendered.render_sha256,
-        "renderer": managed.state.renderer.to_json(),
         "repository": REPOSITORY,
         "revision": 7,
         "schema": False,
@@ -254,6 +253,13 @@ def test_view_default_json_and_web_are_read_only(
         "url": comment["html_url"],
     }
     assert output.err == ""
+
+    assert run(["view", "ci", "--target", TARGET_URL, "--json", "revision,profile,size_bytes.body.remaining"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "revision": 7,
+        "profile": None,
+        "size_bytes": {"body": {"remaining": managed.encoded.sizes.budget()["body"]["remaining"]}},
+    }
 
     opened: list[str] = []
 

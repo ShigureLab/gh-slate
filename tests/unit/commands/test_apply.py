@@ -44,7 +44,6 @@ def _result(
     comment_id: int | None = 101,
     url: str | None = f"{TARGET_URL}#issuecomment-101",
     revision: int = 1,
-    dry_run: bool = False,
 ) -> ApplyResult:
     return ApplyResult(
         action=action,
@@ -55,8 +54,6 @@ def _result(
         url=url,
         revision=revision,
         state_sha256=STATE_HASH,
-        markdown="# ci\n\nready\n",
-        dry_run=dry_run,
     )
 
 
@@ -279,13 +276,16 @@ def test_apply_reuses_bounded_template_and_strict_json_ingestion(
         assert f"error[{error_code}]" in output.err
 
 
-@pytest.mark.parametrize("options", [["--diff"], ["--diff", "--dry-run", "--quiet"]])
-def test_diff_requires_preview_before_any_input_or_network(options, capsys):
+@pytest.mark.parametrize(
+    "options",
+    [["--diff"], ["--diff", "--dry-run", "--quiet"], ["--full"], ["--full", "--json"], ["--full", "--dry-run"]],
+)
+def test_output_options_require_preview_before_any_input_or_network(options, capsys):
     assert run(["apply", "ci", "--data", "missing.json", *options]) == 2
     assert "apply_output_conflict" in capsys.readouterr().err
 
 
-def test_apply_output_modes_cover_human_json_quiet_and_dry_run(
+def test_apply_output_modes_cover_human_json_and_quiet(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -330,48 +330,4 @@ def test_apply_output_modes_cover_human_json_quiet_and_dry_run(
     )
     output = capsys.readouterr()
     assert output.out == ""
-    assert output.err == ""
-
-    dry_run = _result(
-        comment_id=None,
-        url=None,
-        dry_run=True,
-    )
-    _install_transaction(monkeypatch, result=dry_run)
-    assert (
-        run(
-            [
-                "apply",
-                "ci",
-                "--target",
-                TARGET_URL,
-                "--dry-run",
-            ]
-        )
-        == 0
-    )
-    output = capsys.readouterr()
-    assert output.out == dry_run.markdown
-    assert output.err == ""
-
-    assert run(["apply", "ci", "--target", TARGET_URL, "--dry-run", "--diff"]) == 0
-    diff = capsys.readouterr().out
-    assert diff.startswith("--- /dev/null\n+++ b/ci.md\n")
-    assert diff.endswith("+# ci\n+\n+ready\n")
-
-    assert (
-        run(
-            [
-                "apply",
-                "ci",
-                "--target",
-                TARGET_URL,
-                "--dry-run",
-                "--json",
-            ]
-        )
-        == 0
-    )
-    output = capsys.readouterr()
-    assert json.loads(output.out) == dry_run.to_json()
     assert output.err == ""

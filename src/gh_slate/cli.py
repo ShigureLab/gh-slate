@@ -249,6 +249,11 @@ def build_parser(*, prog: str | None = None) -> argparse.ArgumentParser:
         action="store_true",
         help="show a unified diff of visible Markdown (requires --dry-run)",
     )
+    apply_parser.add_argument(
+        "--full",
+        action="store_true",
+        help="include candidate data, metadata, Markdown and patch values (requires --dry-run --json)",
+    )
     apply_output = apply_parser.add_mutually_exclusive_group()
     apply_output.add_argument(
         "--json",
@@ -284,8 +289,11 @@ def build_parser(*, prog: str | None = None) -> argparse.ArgumentParser:
     view_output = view_parser.add_mutually_exclusive_group()
     view_output.add_argument(
         "--json",
-        action="store_true",
-        help="emit identity, renderer, revision, hashes, and drift metadata",
+        nargs="?",
+        const=True,
+        default=False,
+        metavar="FIELDS",
+        help="emit JSON, optionally selecting comma-separated object paths such as revision,data.findings.F17",
     )
     view_output.add_argument(
         "--web",
@@ -399,7 +407,7 @@ def run(argv: Sequence[str], *, prog: str | None = None) -> int:
     try:
         return int(handler(args))
     except GhSlateError as error:
-        if getattr(args, "json", False):
+        if getattr(args, "json", False) is not False:
             sys.stderr.write(_error_json_bytes(error).decode("utf-8") + "\n")
             return int(error.exit_code)
         for line in format_error(error):

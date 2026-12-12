@@ -207,15 +207,13 @@ class ApplyResult:
     url: str | None
     revision: int
     state_sha256: str
-    dry_run: bool = False
     recovered: bool = False
-    markdown: str | None = None
     meta_source: str | None = None
     view: str | None = None
-    preview: Mapping[str, object] | None = None
-    previous_markdown: str | None = None
+    preview: MaterializedComment | None = None
+    previous: DecodedComment | None = None
 
-    def to_json(self) -> dict[str, object]:
+    def to_json(self, *, full: bool = False) -> dict[str, object]:
         value: dict[str, object] = {
             "action": self.action,
             "name": self.name,
@@ -226,15 +224,15 @@ class ApplyResult:
             "revision": self.revision,
             "state_sha256": self.state_sha256,
         }
-        if self.dry_run:
-            value.update(
-                {
-                    "dry_run": True,
-                    "markdown": self.markdown,
-                }
-            )
-        if self.dry_run and self.preview is not None:
-            value.update(self.preview)
+        if self.preview is not None:
+            value["dry_run"] = True
+            value["size_bytes"] = self.preview.encoded.sizes.budget()
+            previous = None if self.previous is None else self.previous.state
+            value["changes"] = _changes(previous, self.preview, full=full)
+            if full:
+                value["markdown"] = self.preview.rendered.markdown
+                value["data"] = self.preview.state.data
+                value["meta"] = self.preview.state.meta.to_json()
         if self.view is not None:
             value["view"] = self.view
         if self.meta_source is not None:
@@ -782,12 +780,13 @@ def _definition_bytes(state: State) -> bytes:
     )
 
 
-def _changes(previous: State | None, desired: MaterializedComment) -> dict[str, object]:
+def _changes(previous: State | None, desired: MaterializedComment, *, full: bool) -> dict[str, object]:
     state = desired.state
+    data = (
+        [{"op": "add", "path": "", "value": state.data}] if previous is None else data_diff(previous.data, state.data)
+    )
     return {
-        "data": [{"op": "add", "path": "", "value": state.data}]
-        if previous is None
-        else data_diff(previous.data, state.data),
+        "data": data if full else [{"op": op["op"], "path": op["path"]} for op in data],
         "definition": previous is None or _definition_bytes(previous) != _definition_bytes(state),
         "meta": previous is None or previous.meta != state.meta,
         "controller": previous is None or previous.controller != state.controller,
@@ -809,14 +808,6 @@ def _result(
     recovered: bool = False,
 ) -> ApplyResult:
     state = desired.state
-    preview = None
-    if request.dry_run:
-        preview = {
-            "size_bytes": desired.encoded.sizes.budget(),
-            "data": state.data,
-            "meta": state.meta.to_json(),
-            "changes": _changes(None if existing is None else existing.state, desired),
-        }
     return ApplyResult(
         action=action,
         name=request.name,
@@ -826,13 +817,11 @@ def _result(
         url=(None if existing is None else existing.comment.url),
         revision=state.revision,
         state_sha256=desired.encoded.state_sha256,
-        dry_run=request.dry_run,
         recovered=recovered,
-        markdown=desired.rendered.markdown if request.dry_run else None,
         meta_source="github",
         view=desired.rendered.view,
-        preview=preview,
-        previous_markdown=existing.decoded.visible_markdown if request.dry_run and existing else None,
+        preview=desired if request.dry_run else None,
+        previous=existing.decoded if request.dry_run and existing else None,
     )
 
 

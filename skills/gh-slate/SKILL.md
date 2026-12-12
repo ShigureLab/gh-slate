@@ -86,8 +86,11 @@ into typed data:
 
 ```bash
 gh-slate view "$NAME" --target "$TARGET" --repo "$OWNER_REPO" --json
-gh-slate state export "$NAME" --target "$TARGET" --repo "$OWNER_REPO"
 ```
+
+For a known field, narrow the result with `--json revision,data.findings.F17`.
+Unknown paths fail, and explicit nulls remain null. Use `state export` only
+when you need the complete stored definition including templates and schema.
 
 Preview a selected profile, then use the same candidate for publishing within
 the user's authorized scope:
@@ -117,6 +120,13 @@ preceding view. Patch requires that revision and an existing instance:
 gh-slate apply "$NAME" --target "$TARGET" --repo "$OWNER_REPO" --patch patch.json --if-revision "$REVISION" --dry-run --json
 gh-slate apply "$NAME" --target "$TARGET" --repo "$OWNER_REPO" --patch patch.json --if-revision "$REVISION" --json
 ```
+
+Read `changes` and `size_bytes` in the JSON preview. Data changes summarize
+operations and paths. Add `--diff` for visible Markdown changes or `--full` for
+candidate data, metadata, Markdown and operation values. These flags are only
+for preview. Check the independent `body` and `visible` budgets before expanding
+a large dashboard. If `changes.render` is the only change, inspect the diff
+before publishing a new rendering.
 
 Patch and data are mutually exclusive. A patch cannot change metadata,
 controller, or definition; explicitly selecting a new profile can replace the
@@ -149,6 +159,12 @@ Stop when the intended state is observed. If an unknown create is still absent,
 one read is not proof that GitHub rejected it. Keep the outcome unresolved;
 another create requires a deliberate operator decision accepting duplicate risk.
 Do not turn duplicate matches into bulk cleanup.
+
+Inspect `state verify --json` for independent `checks.visible` and
+`checks.render` results. A `rerender_mismatch` means the installed renderer
+cannot reproduce the stored hash. If the visible content is intact, preview
+with `apply --dry-run --diff` and the observed revision. A corrupt comment
+fails separately with `slate_corrupt`.
 
 Visible drift blocks normal apply. When the user wants to discard the visible
 edit, restore the saved state with the observed revision:
