@@ -38,8 +38,9 @@ its usual lexical ordering.
 
 The summary example uses `{{ data.summary | md_body }}`. Each validated URL gets
 an explicit link with its original display text, query, and fragment. Chinese
-wrappers and sentence punctuation remain outside links. Other text is escaped;
-matching backtick runs and invalid URL-like tokens stay literal in code elements.
+wrappers and sentence punctuation remain outside links. Matching backticks
+delimit inline code, including in HTML table cells. URLs inside code and invalid
+URL-like tokens stay unlinked. Other text is escaped.
 Use `md_code` or `md_codeblock` for code fields. Default interpolation and
 `md_text` keep literal semantics. Updating a stored comment's template requires
 explicit `--template` or `--profile`; sending only new data keeps the old template.

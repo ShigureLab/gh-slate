@@ -66,14 +66,14 @@ Producers decide outcomes. Missing or unknown routed values fail validation.
 
 Ordinary strings are escaped. Use `md_text`, `md_body`, `md_link`, `md_code`,
 `md_codeblock`, `md_table`, `md_list`, and `md_details` to compose Markdown.
-Use `{{ data.summary | md_body }}` for free prose with dynamic bare HTTP(S)
-URLs: each validated URL becomes an explicit link preserving display text,
-query, and fragment; other text stays escaped. Chinese punctuation, trailing
-sentence punctuation, and unmatched closing brackets stay outside links.
-Percent-encode ambiguous punctuation that belongs to a URL ending. Matching
-backtick runs and invalid URL-like tokens stay literal in code elements.
-Default interpolation and `md_text` keep literal semantics; code fields should
-use `md_code` or `md_codeblock`. For an existing comment, pass the updated
+Use `{{ data.summary | md_body }}` for prose with inline code and bare HTTP(S)
+URLs. Matching backtick runs delimit code in prose and HTML table cells.
+URLs inside code and invalid URL-like tokens stay unlinked. Each validated URL
+outside code becomes an explicit link preserving display text, query, and fragment.
+Chinese punctuation, trailing sentence punctuation, and unmatched closing brackets
+stay outside links. Percent-encode ambiguous punctuation that belongs to a URL ending.
+Use default interpolation or `md_text` to keep backticks visible and `md_code`
+or `md_codeblock` for code fields. For an existing comment, pass the updated
 `--template` or `--profile` explicitly; a data-only update keeps its stored template.
 Templates and schemas are public inside the managed comment. Use trusted default-branch
 sources in privileged workflows and never embed credentials or private logs.
