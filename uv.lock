@@ -166,7 +166,7 @@ wheels = [
 
 [[package]]
 name = "gh-slate"
-version = "0.1.3"
+version = "0.1.4"
 source = { editable = "." }
 dependencies = [
     { name = "jinja2" },
