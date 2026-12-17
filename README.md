@@ -218,8 +218,8 @@ Ordinary interpolated strings are escaped. Use `md_text`, `md_body`, `md_link`, 
 Sandbox limits bound template source, loops, output, and the complete comment.
 There is no include loader, filesystem access, or arbitrary Python call.
 
-Use `md_body` for summaries, descriptions, or evidence containing dynamic bare
-HTTP(S) URLs. The template does not need separate URL fields:
+Use `md_body` for summaries, descriptions, or evidence containing inline code
+and bare HTTP(S) URLs. The template does not need separate URL fields.
 
 ```json
 {
@@ -233,24 +233,22 @@ HTTP(S) URLs. The template does not need separate URL fields:
 {{ data.evidence | md_body | md_details("Evidence") }}
 ```
 
-`md_body` accepts text and creates explicit links with the original URL as the
-display text, preserving its query and fragment. It reuses `md_link` validation
-and escaping; `md_link` protects its display text from GitHub's automatic PR
-reference shortening and GFM's nested email autolinks. Other HTML and Markdown
-characters remain literal. Whitespace, angle brackets, double quotes, backticks,
-and Chinese punctuation delimit URLs.
-Trailing ASCII sentence punctuation (`.,;:!?'`) and unmatched closing brackets
-stay outside the link; percent-encode punctuation that is part of an ambiguous
-URL ending. Invalid URL-like tokens and text enclosed by matching backtick runs
-are escaped inside code elements to prevent GFM from creating unintended links;
-their original text, including backticks, stays visible.
+Backtick runs of equal length delimit inline code. For example, `` Check `ModelConfig` ``
+renders as Check `ModelConfig` in prose and HTML table cells. Only the delimiters
+disappear. URLs and backticks inside the code stay literal, as do unmatched
+backticks and other Markdown or HTML in the surrounding text.
 
-This is plain-text body rendering, not arbitrary Markdown interpretation.
-Default `{{ data.summary }}` and `md_text` retain their literal escaping contract;
-`md_code` and `md_codeblock` retain code text without linkification. Existing
-templates opt in by adding `| md_body`. For an existing comment, explicitly apply
-the updated `--template FILE` or `--profile NAME`; a data-only update reuses the
-stored template.
+Outside code, `md_body` uses `md_link` to display each validated URL in full,
+including its query and fragment. Whitespace, angle brackets, double quotes,
+backticks, and Chinese punctuation delimit URLs. Trailing ASCII sentence
+punctuation (`.,;:!?'`) and unmatched closing brackets stay outside the link.
+Percent-encode ambiguous punctuation that belongs to a URL ending. Invalid
+URL-like tokens appear as code without a link.
+
+Use default `{{ data.summary }}` or `md_text` to keep backticks visible, and
+`md_code` or `md_codeblock` for dedicated code fields. To add `| md_body` to an
+existing comment, explicitly apply the updated `--template FILE` or `--profile NAME`.
+A data-only update reuses the stored template.
 
 `meta` contains host, repository identity, target kind/number/node ID/URL, and
 slate name. Apply obtains it from GitHub and stores the exact render snapshot.

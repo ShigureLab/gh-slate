@@ -23,7 +23,7 @@ class _Missing:
 MISSING = _Missing()
 _ASCII_PUNCTUATION = frozenset(string.punctuation)
 _BODY_TOKENS = re.compile(
-    r"(?P<code>(?<!`)(?P<ticks>`+)(?!`)[\s\S]*?(?<!`)(?P=ticks)(?!`))"
+    r"(?<!`)(?P<ticks>`+)(?!`)(?P<code>[\s\S]*?)(?<!`)(?P=ticks)(?!`)"
     r'|(?P<url>(?<![A-Za-z0-9_])https?://[^\s<>"`。，、；：！？（）【】《》「」『』“”‘’…]+)',
     re.IGNORECASE,
 )
@@ -97,6 +97,11 @@ def _text_argument(value: object, name: str) -> str:
     return value
 
 
+def _prevent_email_autolinks(escaped: str) -> str:
+    # GFM recognizes email addresses even across character references in inline HTML.
+    return escaped.replace("&#64;", "<span>&#64;</span>")
+
+
 def md_link(label: object, url: object) -> Markdown:
     address = _text_argument(url, "md_link URL")
     try:
@@ -114,8 +119,7 @@ def md_link(label: object, url: object) -> Markdown:
         raise RenderingError("md_link requires an absolute HTTP(S) URL", code="jinja_filter_invalid")
     attribute = html.escape(address, quote=True).replace("|", "%7C")
     # A child element keeps GitHub from shortening URL labels to PR references.
-    # Isolate @ as well so GFM cannot create a nested email link in the label.
-    text = md_text(label).replace("&#64;", "<span>&#64;</span>")
+    text = _prevent_email_autolinks(md_text(label))
     return Markdown(f'<a href="{attribute}"><span>{text}</span></a>')
 
 
@@ -137,30 +141,21 @@ def _body_url(address: str) -> str:
 
 
 def _body_code(value: str) -> str:
-    # Real GFM code spans suppress autolinks; raw HTML <code> tags do not.
-    # Split lines to preserve newlines instead of GFM's code-span normalization.
-    lines = []
-    for line in value.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        if not line:
-            lines.append("<code></code>")
-            continue
-        fence = "`" * (1 + max((len(run) for run in re.findall(r"`+", line)), default=0))
-        padded = f" {line} " if line.strip(" ") else line
-        lines.append(f"{fence}{padded}{fence}")
-    return "<br>".join(lines)
+    # GitHub does not parse Markdown code spans inside HTML tables.
+    return _prevent_email_autolinks(code(value))
 
 
 def md_body(value: object) -> Markdown:
-    """Escape plain prose, linking validated bare HTTP(S) URLs outside backticks."""
+    """Render inline code and validated bare HTTP(S) links, escaping other prose."""
     source = _text_argument(value, "md_body value")
     chunks: list[str] = []
     offset = 0
     for token in _BODY_TOKENS.finditer(source):
         chunks.append(escape_markdown_text(source[offset : token.start()]))
-        text = token.group()
-        if token.group("url") is None:
-            chunks.append(_body_code(text))
+        if (content := token.group("code")) is not None:
+            chunks.append(_body_code(content))
         else:
+            text = token.group("url")
             address = _body_url(text)
             try:
                 chunks.append(md_link(address, address))

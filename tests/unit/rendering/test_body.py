@@ -156,7 +156,7 @@ def test_invalid_or_non_http_urls_remain_safe_literal_text(body: str) -> None:
     assert document.links == []
     # cmark replaces NUL with the Unicode replacement character.
     assert document.visible_text == body.replace("\x00", "�")
-    assert set(document.tags) <= {"p", "code"}
+    assert set(document.tags) <= {"p", "code", "span"}
 
 
 def test_invalid_url_does_not_prevent_other_links_from_rendering() -> None:
@@ -186,22 +186,43 @@ def test_codeblock_keeps_urls_and_html_as_code_text() -> None:
     assert document.tags == ["pre", "code"]
 
 
+@pytest.mark.parametrize(
+    "template",
+    ["{{ data.body | md_body }}", "<table><tr><td>{{ data.body | md_body }}</td></tr></table>"],
+)
+def test_body_renders_inline_code_in_prose_and_html_cells(template: str) -> None:
+    document = _Document(_render("已完成 `abc1234` 核验，检查 `ModelConfig<T>`。", template))
+
+    assert document.visible_text == "已完成 abc1234 核验，检查 ModelConfig<T>。"
+    assert document.tags.count("code") == 2
+
+
 @pytest.mark.parametrize("delimiter", ["`", "``", "```"])
-def test_body_leaves_backtick_delimited_text_literal(delimiter: str) -> None:
-    body = f"{delimiter}curl {REVIEW_URL}\n<tag> &amp; user@example.test `x` {delimiter} then {REVIEW_URL}"
-    document = _Document(_render(body))
+def test_body_links_only_urls_outside_inline_code(delimiter: str) -> None:
+    content = f"curl {REVIEW_URL}\n<tag> &amp; user@example.test"
+    document = _Document(_render(f"{delimiter}{content}{delimiter} then {REVIEW_URL}"))
 
     assert document.links == [(REVIEW_URL, REVIEW_URL)]
-    assert document.visible_text == body
+    assert document.visible_text == f"{content} then {REVIEW_URL}"
+    assert document.tags.count("code") == 1
     assert set(document.tags) <= {"p", "br", "a", "span", "code"}
 
 
-def test_body_code_with_nested_fences_cannot_expose_html_or_markdown() -> None:
-    body = f"```\n````\n  \n<script>alert(1)</script>\n[bad](javascript:alert(1))\n``` then {REVIEW_URL}"
+def test_body_keeps_unmatched_backticks_literal() -> None:
+    body = f"`unclosed`` then {REVIEW_URL}"
     document = _Document(_render(body))
 
-    assert document.links == [(REVIEW_URL, REVIEW_URL)]
     assert document.visible_text == body
+    assert "code" not in document.tags
+    assert document.links == [(REVIEW_URL, REVIEW_URL)]
+
+
+def test_body_code_with_nested_fences_cannot_expose_html_or_markdown() -> None:
+    content = "\n````\n `x` \n<script>alert(1)</script>\n[bad](javascript:alert(1))\n"
+    document = _Document(_render(f"```{content}``` then {REVIEW_URL}"))
+
+    assert document.links == [(REVIEW_URL, REVIEW_URL)]
+    assert document.visible_text == f"{content} then {REVIEW_URL}"
     assert set(document.tags) <= {"p", "br", "a", "span", "code"}
 
 
